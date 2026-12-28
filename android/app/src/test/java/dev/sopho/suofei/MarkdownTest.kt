@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * **最小 Markdown 渲染**——范围＝**闭集 8 样**（人类可读规范＝`docs/design/content-contract.md` §1.0；
+ * **最小 Markdown 渲染**——范围＝**闭集 8 样**（人类可读规范＝`items/content-format/content-contract.md` §1.0；
  * **机器可读的唯一来源＝`schema/markdown-subset.json`** 的 `constructs`）。
  * ⚠ 2026-10-16 改：原先读的是 `items/content-format/prototypes/rules-v4/expectations.json` —— 那是**会被归档的原型
  * 目录**，归档即断；已迁到稳定契约位置（原型那份保留为历史快照，不再当测试输入）。

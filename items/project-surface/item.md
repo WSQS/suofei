@@ -51,7 +51,7 @@ Item 是长期维护的产品或工程领域。`items/<领域>/item.md` 是阅�
 
 根目录只保留 `README.md`、`AGENTS.md`、`CONTEXT.md` 三份工程文档。其他工程文档归入 `items/`，由[工作项图](../graph.md)维护导航与依赖。Android 和 Web 各自维护构建、更新与平台验收，共享的阅读行为和视觉选择仍归对应的产品 Item。诗源、Schema、测试夹具和发布说明模板按用途保留在原工程目录。
 
-从 [README](../../README.md) 查已发布版本和验证范围，待办与变化回到所属 Item。跨领域的接口决定和[早期评审清单](../../docs/review-gates.md)由工作台索引。历史记录中的命令输出和当时的目录结构留作证据。
+从 [README](../../README.md) 查已发布版本和验证范围，待办与变化回到所属 Item。跨领域的接口决定和[早期评审清单](review-gates.md)由工作台索引。历史记录中的命令输出和当时的目录结构留作证据。
 
 ## Changelog
 
@@ -98,5 +98,5 @@ Item 是长期维护的产品或工程领域。`items/<领域>/item.md` 是阅�
 
 ### 当时迁移的入口
 
-- [README](../../README.md) 已记录工作项映射与[当前版本入口](../../docs/status.md)，依赖见[工作项图](../graph.md)。
+- [README](../../README.md) 已记录工作项映射与[当前版本入口](../release-line/item.md#当前可运行版本)，依赖见[工作项图](../graph.md)。
 - [图标](../app-icon/history/)和[页面](../app-ui/history/)的历史材料已归档。保留仍被构建和测试引用的原型资源。

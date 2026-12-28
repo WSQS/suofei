@@ -5,7 +5,7 @@
  *   对象只有本目录下的 q-break-rules.html（**只读打开**：Page.navigate 到 file:// URL，脚本不写、不改它）。
  *   额外读的文件只有两个，都是**只读**：
  *     ① prototype/css/theme-tech.css          —— 用来逐项比对页面内嵌的令牌快照；
- *     ② content/poems/gushi-shijiu-shou-01.md —— 用它的正文 8 行做「原文逐字一致」的基准。
+ *     ② content/poems/古诗十九首/行行重行行.md —— 用它的正文 8 行做「原文逐字一致」的基准。
  *
  * 覆盖的视口（**每个视口都单独跑一遍全部断言，并各出一张图；图太高就按块边界拆图**）：320 ／ 430 ／ 1180。
  *   ⚠ 一个视口一组图（真实 CSS px @DPR 2）；**不做**缩放拼图。
@@ -16,7 +16,7 @@
  *
  * 断言清单（失败任一即 exit 1；当前失败数 0）：
  *  [G] 令牌快照逐项比对（不一致数必须 0）／没有「声明了却没用」的令牌／每个 var() 都有声明／
- *      记录快照来源短 sha ＋「权威仍是 docs/design/visual-tokens.md」／写明三个覆盖视口与宽度口径 C／
+ *      记录快照来源短 sha ＋「权威仍是 items/app-ui/visual-tokens.md」／写明三个覆盖视口与宽度口径 C／
  *      已定项逐条在页面上／「材料不是实施｜选某档 ≠ 采纳整页规格｜不决定 JSON／MD 分界」都在／
  *      已选 5 条规则**原文**在参数块里逐条可解析／自包含（非 file:// 请求 0 个、无 <link / src= / @import / http(s)://）／
  *      无 JS 报错／夹具都带 data-fx="1"／参数表与夹具表可解析。
@@ -31,7 +31,7 @@
  *  [4] **断点位置逐字**：逐行给出「上一行末字 → 下一行首字 ＋ 两者的标点类别」；并断言每种情形的断点（见 [8]–[14]）。
  *  [5] **页面模型 == 页面渲染**：每个自带模型的盒子，渲染出来的每一行逐字等于它自报的 data-model。
  *  [6] **[B] 独立复算 == 实测** 与 **[C] Node 侧独立复算 == 实测**（两份实现都与页面渲染逐字一致）。
- *  [7] S0：真实 8 行与 content/poems/gushi-shijiu-shou-01.md **逐字相同**（且本视口不折行 ⇒ 规则 1）。
+ *  [7] S0：真实 8 行与 content/poems/古诗十九首/行行重行行.md **逐字相同**（且本视口不折行 ⇒ 规则 1）。
  *  [8] R1（规则 1）：宽容器 1 行（原诗行未动）、窄容器 2 行「行行重行行，／与君生别离。」（＝用户给的例子）。
  *  [9] R2（规则 2）：同一容器下 r2a 的三个第一行断点**互不相同**（①「、」第 4 字后 ≠ ②「。」第 2 字后 ≠ ③「，」第 11 字后）；
  *      r2b 上 ③ 取到窗口外的「…」且**越界 > 0**；② 是 rank 表那一档。
@@ -111,7 +111,7 @@ const CASES = [
   { key: '430', w: 430, h: 932, mobile: true, label: '手机（前几轮的验收宽）' },
   { key: '1180', w: 1180, h: 900, mobile: false, label: '桌面（宽而矮）' },
 ];
-const MD_PATH = join(ROOT, 'content', 'poems', 'gushi-shijiu-shou-01.md');
+const MD_PATH = join(ROOT, 'content', 'poems', '古诗十九首', '行行重行行.md');
 const HTML_PATH = join(OUT, 'q-break-rules.html');
 const PNG_HARD_LIMIT = 16384;                 /* 设备像素上限：宁可拆图也不出一张被截断的图 */
 const MAX_SHOT_CSS = 8000;                    /* 单张图的截图区 CSS 高上限（×DPR 2 = 16000 < 16384） */
@@ -135,7 +135,9 @@ for (let i = 0; i < mdLines.length; i += 1) {
   if (mdLines[i].trim() === '---') { sepCount += 1; if (sepCount === 2) { bodyStart = i + 1; break; } }
 }
 if (bodyStart < 0) { console.error('源文件里找不到 front matter 结束标记：' + MD_PATH); process.exit(2); }
-const mdFlat = mdLines.slice(bodyStart).map((s) => s.trim()).filter((s) => s !== '');
+const sectionStart = mdLines.findIndex((line, i) => i >= bodyStart && /^##\s/.test(line));
+const mdFlat = mdLines.slice(bodyStart, sectionStart < 0 ? undefined : sectionStart)
+  .map((s) => s.trim()).filter((s) => s !== '');
 if (mdFlat.length !== 8) {
   console.error('源文件正文不是 8 行（而是 ' + mdFlat.length + ' 行）⇒ 先看需求再改断言：' + MD_PATH);
   process.exit(2);
@@ -546,8 +548,8 @@ async function run() {
       undeclared.length === 0 && unusedSnap.length === 0,
       `未声明=${JSON.stringify(undeclared)} 快照未用=${JSON.stringify(unusedSnap)}`);
     const shaRecorded = (htmlText.match(/仓库提交：([0-9a-f]{7,40})/) || [])[1] || '(没记录)';
-    check('页面记录了令牌快照的来源提交（短 sha）＋写明「权威仍是 docs/design/visual-tokens.md」',
-      /^[0-9a-f]{7,40}$/.test(shaRecorded) && htmlText.includes('权威仍是 docs/design/visual-tokens.md'),
+    check('页面记录了令牌快照的来源提交（短 sha）与视觉规范的位置',
+      /^[0-9a-f]{7,40}$/.test(shaRecorded) && htmlText.includes('权威仍是 items/app-ui/visual-tokens.md'),
       `记录=${shaRecorded}（当前 HEAD=${gitHead}）`);
     check('页面写明三个覆盖视口（320／430／1180）与已选宽度口径 C = min(V, max(320, 0.88 × (V − 24)))',
       htmlText.includes('C = min(V, max(320, 0.88 × (V − 24)))') && VIEWPORTS.join(' ') === '320 430 1180',
@@ -677,7 +679,7 @@ async function run() {
       check('[1] S0 是真实诗页：顶部行（返回／详情）＋ 题名 ＋ 身份行 ＋ 正文恰好 8 行',
         s0Lines.length === 8 && htmlText.includes('返回') && htmlText.includes('详情'), `${s0Lines.length} 行`);
       const verbatim = s0Lines.map((i) => textsOf(i).join('')).join('\u0001') === mdFlat.join('\u0001');
-      check('[7] S0 的 8 行与 content/poems/gushi-shijiu-shou-01.md **逐字相同**（顺序也相同）', verbatim,
+      check('[7] S0 的 8 行与 content/poems/古诗十九首/行行重行行.md **逐字相同**（顺序也相同）', verbatim,
         verbatim ? '8/8 逐字一致' : JSON.stringify({ page: s0Lines.map((i) => textsOf(i).join('')), md: mdFlat }));
       check('[7] 规则 1 在真实内容上：S0 的 8 行**都没有折行**（本视口可用宽放得下）',
         s0Lines.every((i) => i.lines.length === 1),

@@ -9,12 +9,12 @@
 
 - 用户 **2026-10-15**：**形态＝`N1`**（原话「我觉得 N1 不错」）；**字体＝`Noto Sans SC`**（OFL ⇒ 可转矢量）；**favicon 另做无字记号**。
 - 已否：B（太暗）、D（太数学）、C 系（括号占宽度 ⇒ 字小 14%）。
-- 他看过的材料：`prototype/icons/out/round4-forms.png`（第四轮，含 32/16px 压力测试）。
+- [图标设计与制作过程](icon-design.md)记录了前几轮方案与尺寸。[第四轮预览](../../prototype/icons/out/round4-forms.png)包含 32px 和 16px 压力测试。
 
 ## 落地与发布
 
 - `dec04c6` ＋ merge `41cc331`：**两端落地**（Android 三层自适应矢量、Web favicon）；**已随 `v0.1.1` 发布**。
-- **真实启动器实拍**：`docs/reviews/ui-review/materials-android/f-icon-launcher.png`（AOSP 圆遮罩：深墨底圆板＋「索」＋ accent 角标）。
+- **真实启动器实拍**：`items/app-ui/history/ui-review/materials-android/f-icon-launcher.png`（AOSP 圆遮罩：深墨底圆板＋「索」＋ accent 角标）。
 
 ## 开放区域
 

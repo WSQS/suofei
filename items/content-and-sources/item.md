@@ -1,12 +1,16 @@
-# 项：内容与考据（《古诗十九首》）
+# 内容与考据
 
-## 当前理解
+[录入指南](intake.md) · [逐篇来源记录](sources/) · [诗源目录](../../content/poems/)
+
+旧版应用、历史样例和命令中的 `docs/sources/<文件名>` 现位于 `items/content-and-sources/sources/<文件名>`。文件名和底本不变。
+
+## 《古诗十九首》
 
 19 首、底本＝《文选》卷二十九李善注本（三个独立电子本互校）；与通行读法不同的 12 处保留底本正文，差异见来源记录与详情。
 
-- 来源与校记：`docs/sources/gushi-shijiu-shou.md`（A 线表 ＋ G 线第 13 节补核）
-- 通行读法全量对校：`docs/sources/modern-readings.md`（H 线）
-- 源文件形状与实测：`docs/reviews/h1-content-format.md`
+- [来源与校记](sources/gushi-shijiu-shou.md)含最初的对校表与第 13 节补核。
+- [通行读法全量对校](sources/modern-readings.md)
+- [源文件形状与实测](../content-format/history/h1-content-format.md)
 
 ## 已采纳的版本锚
 
@@ -22,4 +26,11 @@
 ## 后续收录
 
 - 用户在 `q-06b547dc` 确认同书不同本与分段依据进详情。已采用[单个详情字段](../content-format/item.md)。
-- 后续其他时代的作品逐篇保存[来源记录](../../docs/sources/)，按[录入指南](../../docs/content-intake.md)核对。整库下载与复制现代译注不在范围内。
+- 后续其他时代的作品逐篇保存[来源记录](sources/)，按[录入指南](intake.md)核对。整库下载与复制现代译注不在范围内。
+
+| 朝代 | 来源与考据记录 |
+|---|---|
+| 汉 | [项羽《垓下歌》](sources/xiang-yu-gaixia-ge-intake.md) |
+| 唐 | 杜甫[《望岳》](sources/wangyue-intake.md)、[《梦李白二首》](sources/dream-li-bai-intake.md)与[选本次序](sources/tang-300-order-check.md)，李贺[《高轩过》](sources/li-he-gao-xuan-guo-intake.md) |
+| 宋 | [刘过《唐多令·芦叶满汀洲》](sources/liu-guo-tang-duo-ling-intake.md) |
+| 近现代 | 毛泽东[《七律·和郭沫若同志》来源与权利](sources/mao-he-guo-moruo-intake.md)、[《清平乐·六盘山》等四首](sources/mao-four-poems-intake.md) |

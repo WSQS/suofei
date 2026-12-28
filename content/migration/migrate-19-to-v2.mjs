@@ -6,7 +6,7 @@
 //       24 条异文整段搬进 `## 详情` 的 `### 异文` 列表）
 // 清单：`content/migration/19-changes.json`（已通过的迁移清单的**稳定副本**，只读）
 //
-// 保真承诺（逐条可核，见 README.md「自证」）：
+// 保真承诺（逐条可核，见 items/content-format/history/migration.md「自证」）：
 //   ① 正文（front matter 之后、`## 详情` 之前）**逐行逐字原样搬**：脚本不 trim、不替换、不折行，
 //      直接取 `splitFrontMatter` 的 `bodyLines` 原样拼接；写完立刻**自校验**（新旧正文逐字相等）。
 //   ② 24 条 `variants` 的 `text`/`note` **逐字原样**写进列表项 `- **<text>** —— <note>`（不改写、

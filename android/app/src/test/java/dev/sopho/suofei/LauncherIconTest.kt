@@ -217,7 +217,7 @@ class LauncherIconTest {
             val markup = markupOnly(resText(rel))
             assertTrue(
                 "$rel 里出现了文字/字体元素 —— 图标不得依赖运行时字体（Android 上没有微软雅黑这类字体，"
-                    + "字形必须是自带轮廓；参照 prototype/icons/README.md 那条「必须传下去的工程约束」）",
+                    + "字形必须是自带轮廓；参照 items/app-icon/icon-design.md 那条「必须传下去的工程约束」）",
                 !Regex("<text|<tspan|font").containsMatchIn(markup),
             )
         }

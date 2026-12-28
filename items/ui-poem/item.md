@@ -6,7 +6,7 @@
 
 ## 已采用的页面
 
-题名、作者信息与诗文逐行居中。超宽按句读优先折行，顶部左侧返回，右侧进入详情。有笔记时顶部出现入口，内容展开在诗文之后。无笔记时隐藏入口。见[视觉规范](../../docs/design/visual-tokens.md)与[验证范围](../../docs/status.md)。
+题名、作者信息与诗文逐行居中。超宽按句读优先折行，顶部左侧返回，右侧进入详情。有笔记时顶部出现入口，内容展开在诗文之后。无笔记时隐藏入口。见[视觉规范](../app-ui/visual-tokens.md)与[验证范围](../release-line/item.md#当前可运行版本)。
 
 ## 早期讨论与后续采纳记录（2026-10-15 至 16 日）
 
@@ -77,13 +77,13 @@
 ## 验证范围
 
 - 笔记与详情使用同一[Markdown 子集](../../schema/markdown-subset.json)。当前诗库没有个人笔记，长笔记用例须区分测试夹具与真实体验。
-- 作者、朝代、体裁沿用已选身份行。宽度公式见[响应式布局](../ui-responsive/item.md)，长行与设备的核验范围见[历次交付](../../docs/local-stage-delivery.md)。
+- 作者、朝代、体裁沿用已选身份行。宽度公式见[响应式布局](../ui-responsive/item.md)，长行与设备的核验范围见[历次交付](../release-line/history/local-stage-delivery.md)。
 - P1 的选项 B（发丝线）与选项 A 均**未采纳**
 
 ## 相关轮次与材料
 
 - 已定轮（记录）：`items/app-ui/history/round-2026-10-15-poem-expression/`
-- 主次/入口轮：`items/app-ui/history/round-2026-10-15-poem-expression/`；对齐轮：`items/app-ui/history/round-2026-10-15-poem-align/`；合并宽度轮：`items/app-ui/history/round-2026-10-16-width-pct/`。完整位置查 `docs/status.md` 归档轮次索引。
+- 主次/入口轮：`items/app-ui/history/round-2026-10-15-poem-expression/`；对齐轮：`items/app-ui/history/round-2026-10-15-poem-align/`；合并宽度轮：`items/app-ui/history/round-2026-10-16-width-pct/`。完整位置查 `items/project-surface/history/status-2026-10-23.md` 归档轮次索引。
 - 相关：`IF-45`（返回目录恢复滚动位置）；详情页见 `ui-detail`
 
 ⚠ **理解与采纳锚由对话侧维护**（本文件由调度侧建骨架）。

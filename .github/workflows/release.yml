@@ -10,7 +10,7 @@
 #     APP_VERSION == 线上现值 == 旧已发基线 tag；versionCode/versionName 与基线相等；
 #     `android/` 的进包源码除 `assets/content/content.json` 外与基线 tag 逐字节相同；
 #     Web 只盖内容修订章；APK 五门（含 `apksigner` 读证书）**照旧真跑**。
-#     对照见 docs/design/same-app-content-refresh.md
+#     对照见 items/release-line/same-app-content-refresh.md
 #
 # 用户 2026-10-19 的四条硬要求，本文件逐条落实：
 #   1. **checkout 显式取本次发布 tag 指向的 commit**，且流水线里显式校验
@@ -30,7 +30,7 @@
 #
 # 需要的仓库 secrets（值只由用户设置，仓库里只有名字）：
 #   SUOFEI_KEYSTORE / SUOFEI_KEYSTORE_PASSWORD / SUOFEI_KEY_ALIAS / SUOFEI_KEY_PASSWORD
-# 见 docs/design/ci-and-signing.md
+# 见 items/release-line/ci-and-signing.md
 
 name: release
 
@@ -256,7 +256,7 @@ jobs:
           NODE
 
       - name: 产物就绪检查（含 apksigner 签名证书不是 debug 那条门）
-        # 门在两种模式下的对照见 docs/design/same-app-content-refresh.md §4。
+        # 门在两种模式下的对照见 items/release-line/same-app-content-refresh.md §4。
         # ⚠ 这一步**必须**紧挨在发布步骤之前，且它的退出码是发布步骤的唯一闸门：
         #   release/check-ready.mjs 的结论不是「就绪」时**退出码非 0**（曾经黄/跳过也 exit 0，那会让 CI 照发）。
         run: |

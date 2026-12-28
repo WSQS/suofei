@@ -13,7 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 门：**主题里的每个值都必须等于 `docs/design/visual-tokens.md` 里写的值**。
+ * 门：**主题里的每个值都必须等于 `items/app-ui/visual-tokens.md` 里写的值**。
  *
  * 让「值一致」可检查，而不是靠人看截图。测试**不持任何副本**：值一律从规范文件读出来，
  * 再与 `PoetryTokens` 里的值比 —— 规范改了而代码没改（或反过来）都会红。
@@ -25,7 +25,7 @@ import org.junit.Test
 class VisualTokensConsistencyTest {
 
     private companion object {
-        const val SPEC_PATH = "docs/design/visual-tokens.md"
+        const val SPEC_PATH = "items/app-ui/visual-tokens.md"
         const val SPEC_HINT =
             "修法：确认仓库根下有 $SPEC_PATH（视觉令牌的唯一来源）；本测试不持副本，也不许跳过。"
 

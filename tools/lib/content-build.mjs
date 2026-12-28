@@ -1,6 +1,6 @@
 // 契约线 C：Markdown → JSON 的解析、校验与排序（纯函数，便于测试）。
 //
-// 校验条目与错误码一一对应，见契约 docs/design/content-contract.md 第 3 节。
+// 校验条目与错误码一一对应，见契约 items/content-format/content-contract.md 第 3 节。
 //
 // formatVersion=2（2026-10-16）起源格式是：
 //   front matter（必填 title/author/dynasty/source，**必填正整数** orderInSource，可选 genre/tags）＋ 正文区（原文，空行＝分段）

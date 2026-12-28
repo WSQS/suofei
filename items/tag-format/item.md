@@ -1,6 +1,6 @@
 # 标签的 Markdown 标注与 JSON 数据
 
-[内容标签](../content-tags/item.md) · [语义](../tag-semantics/item.md) · [内容契约 §2.2](../../docs/design/content-contract.md)
+[内容标签](../content-tags/item.md) · [语义](../tag-semantics/item.md) · [内容契约 §2.2](../content-format/content-contract.md)
 
 ## 已采用的格式
 

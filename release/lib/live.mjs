@@ -175,7 +175,7 @@ function tryRun(cmd, args, opts) {
  *
  *   <out>/.work/e2e/
  *     dist/content.json              ← 本次产物（脚本的**首选基座**；存在就不会去编译/退夹具）
- *     docs/design/content-contract.md← 脚本里有一条断言要读契约原文
+ *     items/content-format/content-contract.md← 脚本里有一条断言要读契约原文
  *     tools/                         ← 有它才说明脚本会走「现场编译」分支而不是退夹具（我们不该走到那）
  *     web/                           ← 仓库 web/ 的镜像（tests/scripts/fixtures 是测试基础设施）
  *                                      再**覆盖**上 out/web 的全部载荷（index.html/sw.js/app/…）
@@ -190,13 +190,13 @@ function prepareE2ERoot({ outDir, distFile }) {
 
   // 1) 基座与脚本要读的仓库文件
   fs.copyFileSync(distFile, path.join(root, 'dist', 'content.json'));
-  const contract = path.join(REPO_ROOT, 'docs/design/content-contract.md');
+  const contract = path.join(REPO_ROOT, 'items/content-format/content-contract.md');
   if (!exists(contract)) throw new Error(`e2e 需要契约原文：${display(contract)} 不存在`);
-  writeFileEnsured(path.join(root, 'docs/design/content-contract.md'), fs.readFileSync(contract));
+  writeFileEnsured(path.join(root, 'items/content-format/content-contract.md'), fs.readFileSync(contract));
 
   // ★ 测试输入（**不是发布产物**）：两端「视觉令牌逐值一致」的门要读仓库里的唯一来源。
   //   · Web e2e 直接读**评审通过的原型 CSS**（`prototype/css/theme-tech.css`）做逐项比对；
-  //   · 规范文档 `docs/design/visual-tokens.md` 是跨端权威（Android 的 VisualTokensConsistencyTest 也读它）。
+  //   · 规范文档 `items/app-ui/visual-tokens.md` 是跨端权威（Android 的 VisualTokensConsistencyTest 也读它）。
   // 为什么必须在**镜像根**里也放一份：e2e 把镜像根当仓库根用（`resolve(repoRoot, …)`），
   // 而 `findE2ERepoReads` 的接缝预检要求「它读的路径在镜像里必须存在」——缺了就要红。
   // 这两个文件**不进任何发布产物**（站点白名单里没有它们）；这里只是把仓库里的唯一来源搬给测试读。
@@ -206,7 +206,7 @@ function prepareE2ERoot({ outDir, distFile }) {
     filter: (from) => path.basename(from) !== 'node_modules',
   });
 
-  for (const rel of ['prototype/css/theme-tech.css', 'docs/design/visual-tokens.md']) {
+  for (const rel of ['prototype/css/theme-tech.css', 'items/app-ui/visual-tokens.md']) {
     const src = path.join(REPO_ROOT, rel);
     if (!exists(src)) throw new Error(`测试要读的仓库文件不存在：${display(src)}`);
     writeFileEnsured(path.join(root, rel), fs.readFileSync(src));

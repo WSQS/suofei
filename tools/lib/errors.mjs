@@ -1,6 +1,6 @@
 // 契约线 C：错误模型。
 //
-// 每个校验失败都带一个稳定的机器可读 code（写回契约 docs/design/content-contract.md 第 3 节），
+// 每个校验失败都带一个稳定的机器可读 code（写回契约 items/content-format/content-contract.md 第 3 节），
 // 便于测试断言、CLI 汇总，也便于客户端/流水线区分失败种类。
 
 export class ContentError extends Error {

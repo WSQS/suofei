@@ -290,7 +290,7 @@ class ScreenInventoryTest {
      * ⇒ 上下各露出约 4dp 页面底色 = 那两条暗缝（实测：边框盒 126px、底色盒 105px，density 2.625）。
      *
      * 这是**源码级守卫**——屏幕观感本身在设备上看，取证与像素测量见
-     * `docs/reviews/ui-review/materials-android-update-button/`。
+     * `items/app-ui/history/ui-review/materials-android-update-button/`。
      */
     @Test
     fun updateButton_drawsItsBorderOnTheSameBoxAsItsBackground() {

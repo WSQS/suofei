@@ -41,7 +41,7 @@ import { makeDeployment } from './lib/deploy.mjs';
 
 const webRoot = fileURLToPath(new URL('..', import.meta.url));     // web/
 const repoRoot = resolve(webRoot, '..');
-const shotDir = resolve(repoRoot, 'docs', 'design', 'width-audit');
+const shotDir = resolve(repoRoot, 'items', 'ui-responsive', 'width-audit');
 const NODE = process.execPath;
 // 2026-10-16：原来这里写死了本机的一条绝对路径（`C:/Users/<用户名>/...`）⇒ 公开仓库里那是**个人路径泄露**、
 // 换台机器也没用 ⇒ 改为：① `CHROME_BIN` ② 常见安装位置 ③ 都没有就明确报错（不猜）。

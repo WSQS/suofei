@@ -571,8 +571,8 @@ test('【已跟踪内容实况，不是契约】首数/组序/近现代次序全
   const titleOf = new Map(content.poems.map((p) => [p.id, p.title]));
   const titlesOf = (id) => membersOf(id).map((pid) => titleOf.get(pid));
 
-  // members 次序（本次实况）：古诗十九首 = 《文选》卷二十九原次序（docs/sources/gushi-shijiu-shou.md §5.1）；
-  // 唐诗三百首 = 望岳 → 梦李白其一 → 梦李白其二（见 docs/sources/wangyue-intake.md §4）。
+  // members 次序（本次实况）：古诗十九首 = 《文选》卷二十九原次序（items/content-and-sources/sources/gushi-shijiu-shou.md §5.1）；
+  // 唐诗三百首 = 望岳 → 梦李白其一 → 梦李白其二（见 items/content-and-sources/sources/wangyue-intake.md §4）。
   // 这里写死的是**本轮真数据的次序**，契约「members 按 orderInTag 升序」已在上面按源断言。
   assert.deepEqual(titlesOf('古诗十九首'), [
     '行行重行行',

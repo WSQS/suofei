@@ -67,7 +67,7 @@ const USAGE = `用法：node release/build-release.mjs [选项]
                           release ⇒ 跑 assembleRelease，**要求四项签名环境变量齐全**
                                    （SUOFEI_KEYSTORE / _KEYSTORE_PASSWORD / _KEY_ALIAS / _KEY_PASSWORD）；
                                    缺任何一项就非 0 退出并说清缺哪个，**不造密钥、不退回 debug 签名**。
-                                   四项由 CI 从仓库 secrets 注入，约定见 docs/design/ci-and-signing.md。
+                                   四项由 CI 从仓库 secrets 注入，约定见 items/release-line/ci-and-signing.md。
   --source-date-epoch <secs>  固定编译产物的 generatedAt（Unix 秒），让「同一次发布的产物字节」可复现；
                           不传则用真实时间（于是同一份内容重复编译字节不同，哈希只在一次发布内可比）
   --skip-apk              跳过 APK 构建（内容/Web 两样照常产出；就绪检查会因此报红）
@@ -97,11 +97,11 @@ const USAGE = `用法：node release/build-release.mjs [选项]
                             ⚠ 给哪个号要看**产物 formatVersion 与各版客户端支持范围**：内容升了格式（例：
                             format 2 → 3）时，老客户端**读不懂**，那就不能写成老客户的号。
                           · tag 仍是 v<应用版本>+content-<内容版本>，且 tag 里的应用版本必须**等于**代码里的 APP_VERSION
-                          门在两种模式下的对照见 docs/design/same-app-content-refresh.md
+                          门在两种模式下的对照见 items/release-line/same-app-content-refresh.md
   -h, --help              显示本帮助
 
 没给 contentVersion 来源时**直接失败**：「发布时这个号由谁产生」是待用户拍板的接口
-（IF-19 尾部），脚本不替你选一个默认来源。候选与代价见 docs/design/release-pipeline.md §3。
+（IF-19 尾部），脚本不替你选一个默认来源。候选与代价见 items/release-line/release-pipeline.md §3。
 `;
 
 /** @param {string[]} argv */
@@ -320,7 +320,7 @@ function main() {
   console.log('（release 变体的签名由**外部注入**的四项环境变量提供：本流水线只判断是否齐全、从不读取或打印密钥取值。）');
 
   // ── 0. release 变体的**签名前置检查**：必须在做任何事之前失败（fail early，不留半成品）──
-  // 签名由**仓库 secrets 注入的四项环境变量**提供（约定见 docs/design/ci-and-signing.md）。
+  // 签名由**仓库 secrets 注入的四项环境变量**提供（约定见 items/release-line/ci-and-signing.md）。
   // 缺任何一项就停：**不生成密钥、不退回 debug 签名**（那样产出的 APK 会被误当成正式包）。
   // 只记录「是否已设」，**绝不打印取值**。
   const SIGNING_ENV_KEYS = [
@@ -338,7 +338,7 @@ function main() {
         [
           `--android-variant release 需要四项签名环境变量，缺：${missing.join(', ')}`,
           '  已按约定停止（且在动任何东西之前）：**不生成密钥、不退回 debug 签名** —— debug 签名的包会被误当成正式包，发出去收不回。',
-          '  这四项从哪儿来：CI 由仓库 secrets 注入（约定见 docs/design/ci-and-signing.md）；',
+          '  这四项从哪儿来：CI 由仓库 secrets 注入（约定见 items/release-line/ci-and-signing.md）；',
           '  本地想验证签名链路 ⇒ 按同一文档的「一次性测试密钥演练」（需用户/负责人授权生成密钥）；',
           '  只做开发与验收 ⇒ 用默认的 --android-variant debug（assembleDebug，debug 签名）。',
         ].join('\n'),
@@ -588,7 +588,7 @@ function main() {
     writeFileEnsured(A.androidManifestInWeb(outDir), JSON.stringify(latest, null, 2) + '\n');
     info('快照', `${display(snapshot)}  ${snapInfo.bytes} 字节  sha256=${snapInfo.sha256}`);
     info('清单', `${A.ANDROID_MANIFEST_REL_IN_WEB}  url=${androidUrl}`);
-    note('url 是**相对清单自身所在目录**的路径 —— Android 端 ContentUpdater.resolveUrl() 用清单 URL 作基址解析（见 docs/design/release-pipeline.md §9 的接口不一致记录）');
+    note('url 是**相对清单自身所在目录**的路径 —— Android 端 ContentUpdater.resolveUrl() 用清单 URL 作基址解析（见 items/release-line/release-pipeline.md §9 的接口不一致记录）');
   }
 
   // ── 6. APK（同一份字节，注入 assets）──────────────────────────
@@ -693,7 +693,7 @@ function main() {
     versionSource: versionReq.source,
     // 'same-app-content-refresh' = 2026-10-16 新增的「应用版本不变、只换内容」路径（**仍产 APK**）。
     // 就绪检查据它切门（正面断言 app 版本/versionCode 未变 + 源码与基线 tag 逐字节相同），
-    // 见 docs/design/same-app-content-refresh.md
+    // 见 items/release-line/same-app-content-refresh.md
     mode: opts.sameAppRefresh ? SAME_APP_MODE : 'full',
     releaseTag: {
       name: opts.tag ?? null,

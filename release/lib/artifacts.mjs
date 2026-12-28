@@ -3,7 +3,7 @@
 // 为什么集中在这里：build-release.mjs 产出什么、check-ready.mjs 检查什么，
 // 必须是同一份约定；两边各写一遍迟早漂移（那就成了「检查过了但检查的不是同一个东西」）。
 // 这份约定里的每条都是**接口**：谁依赖它、改一次的代价，写在
-// docs/design/release-pipeline.md 的「接口决定」一节。
+// items/release-line/release-pipeline.md 的「接口决定」一节。
 
 import path from 'node:path';
 
@@ -127,6 +127,6 @@ export const apkFileName = (contentVersion, buildType = 'debug') =>
  * 而清单在 `{BASE}/content/latest.json`、快照在 `{BASE}/content/<v>/content.json`，
  * 所以 url 必须是**相对清单所在目录**的 `<v>/content.json`。
  * 写成文档示例里的 `content/<v>/content.json` 会被解析成 `{BASE}/content/content/<v>/content.json`（404）。
- * 记录见 docs/design/release-pipeline.md §9。
+ * 记录见 items/release-line/release-pipeline.md §9。
  */
 export const androidSnapshotUrl = (contentVersion) => `${contentVersion}/${WEB_CONTENT_NAME}`;

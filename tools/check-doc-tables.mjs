@@ -2,7 +2,7 @@
 /**
  * 台账表格体检：Markdown 表格里每行的单元格数必须与该表表头一致。
  *
- * 为什么需要它：负责人在整合过程中连续 4 次把 `docs/interface-decisions.md` 的行改坏
+ * 为什么需要它：负责人在整合过程中连续 4 次把 `items/project-surface/interface-decisions.md` 的行改坏
  * （多一列或少一列），Markdown 渲染出来看起来"还能读"，但列会错位、信息落进错误的列里。
  * 人眼扫不出来，机器一眼就能看出来。
  *
@@ -11,11 +11,11 @@
  *   ① 孤立的表行（看起来像表格行，却不与任何表格相连）；
  *   ② 表被截断（块内第二行不是分隔行 ⇒ 缺表头 / 被别的内容截断）。
  * 判据刻意**只盯「看起来像表、其实不是表」**这一类形状；别的编辑缺陷它看不见，
- * 所以它绿≠文档没问题（见 `items/graph.md` 的「已知缺口」）。
+ * 所以这里只验证表格列数，内容与链接另行核对。
  *
  * 用法：
- *   node tools/check-doc-tables.mjs                 # 检查 docs/ 下所有 .md
- *   node tools/check-doc-tables.mjs docs/a.md …     # 只检查指定文件
+ *   node tools/check-doc-tables.mjs                 # 检查根目录工程文档及 items/ 下所有 .md
+ *   node tools/check-doc-tables.mjs items/graph.md … # 只检查指定文件
  * 退出码：0 = 全部一致；1 = 有表格列数不一致。
  *
  * 注意：Markdown 里 `\|` 是转义竖线、不算单元格分隔，所以先把它替换掉再数。
@@ -79,7 +79,7 @@ function checkFile(file) {
 }
 
 const args = process.argv.slice(2);
-const files = args.length ? args : walk('docs');
+const files = args.length ? args : ['README.md', 'AGENTS.md', 'CONTEXT.md', ...walk('items')];
 
 let bad = 0;
 for (const f of files) {

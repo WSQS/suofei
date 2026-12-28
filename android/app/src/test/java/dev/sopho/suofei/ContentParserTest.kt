@@ -226,7 +226,7 @@ class ContentParserTest {
         assertEquals("唐诗三百首 成员数 == 源文里声明该标签的条数（派生，不写死 2）", tangExpected.size, tang.memberIds.size)
         assertEquals("唐诗三百首 成员 == 源文声明按 orderInTag 升序", tangExpected, tang.memberIds)
         // 唐300 顺序（本次实况）：望岳 → 其一 → 其二（orderInTag 1、2、3）
-        // 次序依据：汉典古籍《唐诗三百首》站内相对先后（见 docs/sources/wangyue-intake.md §4）
+        // 次序依据：汉典古籍《唐诗三百首》站内相对先后（见 items/content-and-sources/sources/wangyue-intake.md §4）
         val tangGroup = content.tagGroups.first { it.name == "唐诗三百首" }
         assertEquals(
             "唐诗三百首展开后顺序为 望岳 → 其一 → 其二",
