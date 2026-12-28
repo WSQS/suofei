@@ -46,6 +46,8 @@ export const ORDER_STRATEGY = 'source';
  *   与 `tools/lib/interface.mjs` 的 `FORMAT_VERSION` 都已是 3，只有这里还停在 2 ⇒ 不跟改的话
  *   `format-version` 门会在 0.1.4 的发布演练里报红（这次是**它先红，我们照着改**，不是它放过去）。 */
 export const SUPPORTED_FORMAT_VERSION = 3;
+/** Android 从 versionCode 5 起支持格式 3。应用升版时仍应让可读的旧客户端获取内容。 */
+export const MIN_APP_VERSION_CODE = 5;
 
 // ---------- Web 部署目录：什么该进、什么绝不能进 ----------
 

@@ -14,14 +14,14 @@
 //   ⇒ 缓存名改为 `pc-resources-<APP_VERSION>+<CONTENT_REVISION>`（前缀不变，activate 仍只删本前缀的旧 cache），
 //   `CONTENT_REVISION` 由发布构建**盖章**成本次 `contentVersion`。
 //
-// 本文件只放**可单测的纯逻辑**：盖章、缓存名形状守卫、同 app 版本基线的挑选与改动范围分类。
+// 两种发布共用修订号、缓存名和作品比较。线上基线核对见 published-baseline.mjs。
 // 真跑入口在 release/build-release.mjs 与 release/check-ready.mjs。
 
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { RELEASE_VERSION_RE, RELEASE_TAG_HINT, parseReleaseTag } from './version-source.mjs';
-import { compareContentVersion } from '../../tools/lib/version.mjs';
+import { DEPLOY_GENERATED } from './artifacts.mjs';
+import { RELEASE_VERSION_RE, RELEASE_TAG_HINT } from './version-source.mjs';
 import { ReleaseError, display, exists, sha256 } from './util.mjs';
 
 /** 盖章要动的两个站点文件（相对站点根）：经典 worker ＋ 模块化的接口常量集中地。 */
@@ -29,40 +29,6 @@ export const SHELL_STAMP_FILES = Object.freeze(['sw.js', 'app/config.js']);
 
 /** 模式名（命令行开关与清单字段共用一处，免得两边写成两个词）。 */
 export const SAME_APP_MODE = 'same-app-content-refresh';
-
-/**
- * 同 app 版本这条路径下，**Web 端允许**相对「同 app 版本的旧发布 tag」变动的产品文件。
- *
- * 为什么需要这张表而不是「随便变」：这条路径对外声称「应用没变，只换了内容」。
- * 如果 Web 的壳代码偷偷改了（渲染、解析、样式），那句话就是**假的**——用户看到的界面行为变了。
- * 现实是：**内容修订机制本身**（cache 复合键 + 预览提示里写出修订）是本轮才加的，
- * 所以它必须显式列出来、并在回执里逐条说明；除此之外的产品文件一律不许变。
- *
- * ⚠ 每加一条都要写**为什么**；审查时按这张表逐条看 diff。下一次纯内容刷新时它应当变空。
- */
-export const WEB_PRODUCT_CHANGE_ALLOWLIST = Object.freeze([
-  {
-    path: 'web/sw.js',
-    reason: '缓存名改成 <前缀><APP_VERSION>+<CONTENT_REVISION>（同 app 版本时必须换 SW 字节，否则浏览器不装新 SW）；'
-      + '另加 CONTENT_REVISION 常量与缓存报告里的 contentRevision 字段',
-  },
-  {
-    path: 'web/app/config.js',
-    reason: '新增 CONTENT_REVISION 常量与 resourceCacheName(appVersion, contentRevision) 的复合键派生',
-  },
-  {
-    path: 'web/app/main.js',
-    reason: '「有新版本」提示写明内容修订（同 app 版本时只说 v0.1.3 → v0.1.3 会误导），并把它带进内部诊断 summary()',
-  },
-]);
-
-/** 同 app 版本这条路径下，Web 端**绝不允许**变动的产品文件（渲染/解析/样式/标记：变了就不是「只换内容」）。 */
-export const WEB_PRODUCT_FROZEN = Object.freeze([
-  'web/index.html',
-  'web/styles.css',
-  'web/app/content.js',
-  'web/app/render.js',
-]);
 
 /** 读取 `CONTENT_REVISION = '…'` 的当前值（读不到返回 null，不填空值）。 */
 export function readContentRevision(text) {
@@ -187,109 +153,12 @@ export function stampWebShell({ dir, revision }) {
   return { files: written, swCacheNameShape: shape };
 }
 
-// ---------------------------------------------------------------- 同 app 版本的基线
-
-/**
- * 从 `git tag -l` 的输出里挑出**同一个应用版本**的历史发布 tag（形状 `v<appVersion>+content-<内容版>`）。
- *
- * 为什么基线必须来自 tag（而不是写死 4、也不是读“上一份 manifest”）：tag 是**一只手源**、
- * 离线可查、且正是用户真正下载过的那一版；CI 从空目录构建时也只有它还在。
- *
- * @param {{appVersion: string, tagOutput: string, excludeTag?: string|null}} opts
- * @returns {{tag: string, contentVersion: string}[]} 按 contentVersion 升序
- */
-export function sameAppReleaseTags({ appVersion, tagOutput, excludeTag = null }) {
-  const out = [];
-  for (const line of String(tagOutput ?? '').split('\n')) {
-    const tag = line.trim();
-    if (!tag) continue;
-    if (excludeTag && tag === excludeTag.replace(/^refs\/tags\//, '')) continue;
-    const parsed = parseReleaseTag(tag);
-    if (!parsed) continue;
-    if (parsed.appVersion !== appVersion) continue;
-    out.push({ tag, contentVersion: parsed.contentVersion });
-  }
-  out.sort((a, b) => compareContentVersion(a.contentVersion, b.contentVersion));
-  return out;
-}
-
-/**
- * 同 app 版本路径的**基线发布**：同 app 版本里 contentVersion 最大、且不是本次 tag 的那个。
- * 没有就返回 null（调用方必须报红，不能凭空造一个基线）。
- */
-export function pickSameAppBaseline({ appVersion, tagOutput, currentTag = null }) {
-  const tags = sameAppReleaseTags({ appVersion, tagOutput, excludeTag: currentTag });
-  if (tags.length === 0) return null;
-  const baseline = tags[tags.length - 1];
-  return { ...baseline, all: tags };
-}
-
-/**
- * 内容版本必须**严格大于**基线（线上真值与基线 tag 两者都要比）。
- * 返回 `{ok, detail}`；不 ok 时 detail 说明是哪一边没过。
- */
-/**
- * 上一版发布（**升版发布**时的旧基底）：全部发布 tag 里 contentVersion 最大的那个（排除本次 tag）。
- *
- * 为何需要单独一个（2026-10-18，0.1.4 发布准备时发现）：`pickSameAppBaseline` 按**应用版本相等**筛，
- * 而升版发布时「上一版」的应用版本本来就**不相等**（0.1.4 的基底是 0.1.3）⇒ 旧基底永远找不到，
- * 于是 `format 2 → format 3` 的过渡就没人验（旧行为是静默“没验”，而「没验」不能被读成通过）。
- *
- * @param {{tagOutput: string, excludeTag?: string|null}} opts
- * @returns {{tag: string, appVersion: string, contentVersion: string}|null}
- */
-export function pickPreviousReleaseBaseline({ tagOutput, excludeTag = null }) {
-  let best = null;
-  for (const line of String(tagOutput ?? '').split('\n')) {
-    const tag = line.trim();
-    if (!tag) continue;
-    if (excludeTag && tag === String(excludeTag).replace(/^refs\/tags\//, '')) continue;
-    const parsed = parseReleaseTag(tag);
-    if (!parsed) continue;
-    if (!best) { best = { tag, ...parsed }; continue; }
-    try {
-      if (compareContentVersion(parsed.contentVersion, best.contentVersion) > 0) best = { tag, ...parsed };
-    } catch {
-      /* 形状不合法的 tag 不参与比较 */
-    }
-  }
-  return best;
-}
-
-export function compareAgainstBaselines({ contentVersion, liveContentVersion, baselineContentVersion }) {
-  const problems = [];
-  if (liveContentVersion) {
-    try {
-      if (compareContentVersion(contentVersion, liveContentVersion) <= 0) {
-        problems.push(`不大于**线上真值** ${liveContentVersion}（线上用户已经有这一版或更新的内容）`);
-      }
-    } catch (e) {
-      problems.push(`与线上真值 ${liveContentVersion} 无法比较：${e.message}`);
-    }
-  }
-  if (baselineContentVersion) {
-    try {
-      if (compareContentVersion(contentVersion, baselineContentVersion) <= 0) {
-        problems.push(`不大于**基线发布** ${baselineContentVersion}`);
-      }
-    } catch (e) {
-      problems.push(`与基线发布 ${baselineContentVersion} 无法比较：${e.message}`);
-    }
-  }
-  return {
-    ok: problems.length === 0,
-    detail: problems.length === 0
-      ? `线上 ${liveContentVersion ?? '（未取）'} / 基线 ${baselineContentVersion ?? '（未取）'} → 本次 ${contentVersion}`
-      : problems.join('；'),
-  };
-}
-
 // ---------------------------------------------------------------- 已发布作品「只增不改」的精确判据
 
 /**
  * 已发布作品的排序调整逐首逐字段登记。指定基线的文档路径迁移由 moveSourceReferences 单独核对。
  *
- * 为什么要这张表而不是「正文不许变」一句口号：`same-app-content-delta` 门比的是**整首诗的 JSON**。
+ * `published-content-delta` 比较整首诗的 JSON。
  * 排序键也是诗对象的一部分，于是「按用户决定调整组内次序」这种**已批准**的改动会被同一道门判红。
  * 反过来，如果为了过门把整首诗的比较放松成「只比正文」，那正文之外的字段（`source`、`detail`、
  * `notes`、`id`……）就没人看了 —— 那才是真的放松门。
@@ -392,7 +261,7 @@ function moveSourceReferences(poem) {
 }
 
 /**
- * 已发布作品 vs 本次产物的差异分类（`same-app-content-delta` 门的纯逻辑）。
+ * 已发布作品 vs 本次产物的差异分类（`published-content-delta` 门的纯逻辑）。
  *
  * 来源路径迁移与排序键登记分别核对、分别报告。
  *  - `missing`：本次**删掉了**已发布作品（红）；
@@ -457,31 +326,23 @@ export function classifyAndroidChanges(baselineTag, diff) {
   return { tests, unexpected, contentChanged, readmeRemoved };
 }
 
-/** 解析 `git diff --name-only` 的输出（去空行、统一 `/`）。 */
-export function parseChangedPaths(output) {
-  return String(output ?? '')
-    .split('\n')
-    .map((s) => s.trim().replace(/\\/g, '/'))
-    .filter(Boolean);
-}
-
-/**
- * 把「相对基线 tag 的改动路径」分成三类，供 check-ready 打印与判定。
- *  - `frozen`：**不许动**的产品文件（渲染/解析/样式/标记……）—— 非空即红；
- *  - `allowlisted`：本模式**显式允许**动的文件（每条带理由，见 WEB_PRODUCT_CHANGE_ALLOWLIST）；
- *  - `unexpected`：其余（既没冻结也没登记）—— 非空即红（要么它真该发布，那就登记；要么它不该动）。
- */
-export function classifyWebChanges(paths) {
-  const frozen = [];
-  const allowlisted = [];
-  const unexpected = [];
-  const allowed = new Map(WEB_PRODUCT_CHANGE_ALLOWLIST.map((e) => [e.path, e.reason]));
-  for (const p of paths) {
-    if (WEB_PRODUCT_FROZEN.includes(p)) frozen.push(p);
-    else if (allowed.has(p)) allowlisted.push(p);
-    else unexpected.push(p);
+/** 用已核对的旧站字节推导应有的新版文件。单独生成的内容和更新清单由各自的检查核对。 */
+export function checkSameAppWeb(baseline, dir, revision) {
+  const files = new Set(fs.readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => path.relative(dir, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
+    .filter((rel) => !DEPLOY_GENERATED.includes(rel.split('/')[0])));
+  const changed = [];
+  for (const rel of baseline.files) {
+    if (!files.delete(rel)) {
+      changed.push(rel);
+      continue;
+    }
+    const old = fs.readFileSync(path.join(baseline.webDir, rel));
+    const expected = SHELL_STAMP_FILES.includes(rel) ? Buffer.from(stampContentRevision(old, revision, rel).text) : old;
+    if (!fs.readFileSync(path.join(dir, rel)).equals(expected)) changed.push(rel);
   }
-  return { frozen, allowlisted, unexpected };
+  return [...changed, ...files];
 }
 
 /**

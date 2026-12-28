@@ -15,7 +15,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const READY_SRC = fs.readFileSync(path.join(ROOT, 'release', 'check-ready.mjs'), 'utf8');
 
 test('same-app 全绿 ⇒ 就绪、exit 0', () => {
-  const d = decideReadiness({ sameAppRefresh: true, variant: 'release', notGreen: [], sameAppNotGreen: [] });
+  const d = decideReadiness({ sameAppRefresh: true, variant: 'release', notGreen: [] });
   assert.deepEqual(d, { ready: true, exitCode: 0, kind: 'same-app-ready', blockers: [] });
 });
 
@@ -23,29 +23,28 @@ test('same-app 有任何黄/跳 ⇒ 不就绪、exit 1（黄=没跑，跳=没查
   const d = decideReadiness({
     sameAppRefresh: true,
     variant: 'release',
-    notGreen: [],
-    sameAppNotGreen: [{ id: 'same-app-content-delta' }, { id: 'live-web-e2e' }],
+    notGreen: [{ id: 'published-content-delta' }, { id: 'live-web-e2e' }],
   });
   assert.equal(d.ready, false);
   assert.equal(d.exitCode, 1);
-  assert.deepEqual(d.blockers, ['same-app-content-delta', 'live-web-e2e']);
+  assert.deepEqual(d.blockers, ['published-content-delta', 'live-web-e2e']);
 });
 
 test('升版（release 变体）有黄/跳 ⇒ 不就绪、exit 1', () => {
-  const d = decideReadiness({ sameAppRefresh: false, variant: 'release', notGreen: [{ id: 'apk-signing' }], sameAppNotGreen: [] });
+  const d = decideReadiness({ sameAppRefresh: false, variant: 'release', notGreen: [{ id: 'apk-signing' }] });
   assert.equal(d.ready, false);
   assert.equal(d.exitCode, 1);
   assert.deepEqual(d.blockers, ['apk-signing']);
 });
 
 test('升版全绿 ⇒ 就绪、exit 0', () => {
-  const d = decideReadiness({ sameAppRefresh: false, variant: 'release', notGreen: [], sameAppNotGreen: [] });
+  const d = decideReadiness({ sameAppRefresh: false, variant: 'release', notGreen: [] });
   assert.equal(d.ready, true);
   assert.equal(d.exitCode, 0);
 });
 
 test('debug 变体＝演练口径：可以正常结束（exit 0），但**不主张**可正式发布（ready=false）', () => {
-  const d = decideReadiness({ sameAppRefresh: false, variant: 'debug', notGreen: [{ id: 'apk-signing' }], sameAppNotGreen: [] });
+  const d = decideReadiness({ sameAppRefresh: false, variant: 'debug', notGreen: [{ id: 'apk-signing' }] });
   assert.equal(d.kind, 'rehearsal-debug');
   assert.equal(d.ready, false, 'debug 演练永远不许被读成“可以发布”');
   assert.equal(d.exitCode, 0);
@@ -54,7 +53,7 @@ test('debug 变体＝演练口径：可以正常结束（exit 0），但**不主
 
 test('debug + same-app ⇒ 仍然是演练口径（**不许**说出「same-app 内容刷新就绪」）', () => {
   // 起因：debug 签名不可能过 apk-signing；若同 app 模式的结论句仍写「可以按新 tag 建 Release」，那是谎话。
-  const d = decideReadiness({ sameAppRefresh: true, variant: 'debug', notGreen: [{ id: 'apk-signing' }], sameAppNotGreen: [{ id: 'apk-signing' }] });
+  const d = decideReadiness({ sameAppRefresh: true, variant: 'debug', notGreen: [{ id: 'apk-signing' }] });
   assert.equal(d.kind, 'rehearsal-debug');
   assert.equal(d.ready, false);
   assert.equal(d.exitCode, 0);
@@ -63,7 +62,7 @@ test('debug + same-app ⇒ 仍然是演练口径（**不许**说出「same-app �
 test('same-app + release 变体：APK 五门里任何一门不是绿 ⇒ 不推进（apk-signing 也要算）', () => {
   const d = decideReadiness({
     sameAppRefresh: true, variant: 'release',
-    notGreen: [{ id: 'apk-signing' }], sameAppNotGreen: [{ id: 'apk-signing' }],
+    notGreen: [{ id: 'apk-signing' }],
   });
   assert.equal(d.kind, 'same-app-not-ready');
   assert.equal(d.exitCode, 1);

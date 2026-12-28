@@ -96,16 +96,13 @@ export { APP_VERSION, CONTENT_REVISION, resourceCacheName };
 /**
  * 用**给定目录里的现成字节**拼一个部署（一个字都不改）。
  *
- * 为什么需要它（2026-10-16，负责人要求）：验证「同 app 版本跨内容修订」时，
- * **旧侧必须是真正已发布的那份字节**（tag 里的 `web/**`）——不能是“新 main ＋ 20 首夹具”，
- * 那等于自己造一个自己好嘸的旧版本来验证自己。所以这里只负责把目录搬过去。
- *
- * @param {{destDir: string, webDir: string, contentText: string}} opts
+ * 使用已核验的旧站清单，允许新版站点增删资源。
+ * @param {{destDir: string, webDir: string, contentText: string, files: string[]}} opts
  */
-export async function makeDeploymentFromDir({ destDir, webDir, contentText }) {
+export async function makeDeploymentFromDir({ destDir, webDir, contentText, files }) {
   const dest = resolve(destDir);
   await rm(dest, { recursive: true, force: true });
-  for (const rel of DEPLOY_FILES) {
+  for (const rel of files) {
     const target = join(dest, rel);
     await mkdir(dirname(target), { recursive: true });
     await copyFile(join(webDir, rel), target);

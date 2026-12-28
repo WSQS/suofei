@@ -19,16 +19,10 @@ import path from 'node:path';
 import * as A from '../release/lib/artifacts.mjs';
 import {
   classifyAndroidChanges,
-  classifyWebChanges,
   checkSwCacheNameShape,
-  compareAgainstBaselines,
-  parseChangedPaths,
-  pickPreviousReleaseBaseline,
-  pickSameAppBaseline,
   readAppVersionConstant,
   readContentRevision,
   stampContentRevision,
-  WEB_PRODUCT_CHANGE_ALLOWLIST,
   SHELL_STAMP_FILES,
 } from '../release/lib/content-refresh.mjs';
 import { CONTENT_REVISION, RESOURCE_CACHE_PREFIX, resourceCacheName } from '../web/app/config.js';
@@ -101,83 +95,6 @@ test('仓库源码里的 sw.js / config.js 都能被盖章（真文件上演练�
   }
 });
 
-// ---------------------------------------------------------------- 同 app 版本基线
-
-const TAGS = [
-  'v0.1.0+content-2026.10.16.18',
-  'v0.1.1+content-2026.10.16.20',
-  'v0.1.3+content-2026.10.16.24',
-  'v0.1.3+content-2026.10.16.26',
-  'not-a-release-tag',
-].join('\n');
-
-test('同 app 版本基线：只认 v<同一 app 版本>+content-*，取内容版本最大者，且排除本次 tag', () => {
-  const b = pickSameAppBaseline({ appVersion: '0.1.3', tagOutput: TAGS, currentTag: 'v0.1.3+content-2026.10.16.26' });
-  assert.equal(b.tag, 'v0.1.3+content-2026.10.16.24', '本次是 .26，基线应当退回到 .24');
-  assert.equal(b.contentVersion, '2026.10.16.24');
-  assert.equal(b.all.length, 1);
-
-  const b2 = pickSameAppBaseline({ appVersion: '0.1.3', tagOutput: TAGS, currentTag: null });
-  assert.equal(b2.contentVersion, '2026.10.16.26', '不给本次 tag 时取最大值（CI 里本 tag 也在本地，所以必须过滤）');
-
-  assert.equal(pickSameAppBaseline({ appVersion: '9.9.9', tagOutput: TAGS }), null, '没有同版本发布就是 null（不造基线）');
-});
-
-test('上一版发布基线（升版路径）：跨应用版本取 contentVersion 最大者，且排除本次 tag', () => {
-  // 0.1.4 的旧基底就是 0.1.3 的 .26 —— 应用版本**不相等**，这正是同 app 版式挑不出来的那种。
-  assert.equal(pickSameAppBaseline({ appVersion: '0.1.4', tagOutput: TAGS }), null,
-    '前提：同 app 版式找 0.1.4 确实什么都没有（否则这个用例测不到东西）');
-  const p = pickPreviousReleaseBaseline({ tagOutput: TAGS });
-  assert.equal(p.tag, 'v0.1.3+content-2026.10.16.26', '应当取内容版本最大的发布 tag');
-  assert.equal(p.appVersion, '0.1.3', '并且把 tag 里的应用版本一起带回来（回执要说清基底是哪个应用版本）');
-  // CI 的 fetch-depth: 0 里，本次 tag 也在本地 ⇒ 必须能排除自己（否则“上一版”就是自己）。
-  const withoutSelf = pickPreviousReleaseBaseline({
-    tagOutput: `${TAGS}\nv0.1.4+content-2026.10.18.3`,
-    excludeTag: 'v0.1.4+content-2026.10.18.3',
-  });
-  assert.equal(withoutSelf.tag, 'v0.1.3+content-2026.10.16.26');
-  assert.equal(pickPreviousReleaseBaseline({ tagOutput: 'not-a-release-tag' }), null,
-    '一个发布 tag 都没有时就是 null（不造基线）');
-});
-
-test('内容版本要**严格大于**线上真值与基线（两个都要比）', () => {
-  const ok = compareAgainstBaselines({ contentVersion: '2026.10.16.26', liveContentVersion: '2026.10.16.24', baselineContentVersion: '2026.10.16.24' });
-  assert.equal(ok.ok, true, ok.detail);
-
-  const same = compareAgainstBaselines({ contentVersion: '2026.10.16.24', liveContentVersion: '2026.10.16.24', baselineContentVersion: '2026.10.16.24' });
-  assert.equal(same.ok, false);
-  assert.match(same.detail, /不大于\*\*线上真值\*\*/);
-
-  const lower = compareAgainstBaselines({ contentVersion: '2026.10.16.23', liveContentVersion: '2026.10.16.24', baselineContentVersion: '2026.10.16.24' });
-  assert.equal(lower.ok, false);
-});
-
-// ---------------------------------------------------------------- 改动范围分类
-
-test('Web 改动分类：冻结文件即红，允许清单按条登记，其余既非冻结也非登记也算红', () => {
-  const { frozen, allowlisted, unexpected } = classifyWebChanges([
-    'web/styles.css',
-    'web/sw.js',
-    'web/app/main.js',
-    'web/manifest.json',
-  ]);
-  assert.deepEqual(frozen, ['web/styles.css']);
-  assert.deepEqual(allowlisted.sort(), ['web/app/main.js', 'web/sw.js']);
-  assert.deepEqual(unexpected, ['web/manifest.json']);
-});
-
-test('允许清单每一条都写了理由（这是审查时要逐条看的表）', () => {
-  assert.ok(WEB_PRODUCT_CHANGE_ALLOWLIST.length > 0);
-  for (const e of WEB_PRODUCT_CHANGE_ALLOWLIST) {
-    assert.match(e.path, /^web\//, `${e.path} 应当相对仓库根的 web/ 路径`);
-    assert.ok(e.reason && e.reason.length > 20, `${e.path} 的允许理由太短，等于没写`);
-  }
-});
-
-test('parseChangedPaths：去空行、统一斜杠', () => {
-  assert.deepEqual(parseChangedPaths('a/b.txt\r\n\r\nc\\d.txt\n'), ['a/b.txt', 'c/d.txt']);
-});
-
 // ---------------------------------------------------------------- 模式开关的守卫（源码级）
 
 test('同 app 版本模式下 **APK 五门不许被跳过**（只允许两条“前提被取代”的门退出）', () => {
@@ -195,21 +112,21 @@ test('同 app 版本模式下 **APK 五门不许被跳过**（只允许两条“
     '跳过必须挂在 --same-app-content-refresh 上；无条件跳过会把默认模式的门关掉');
 });
 
-test('默认（正常升版）模式的守卫一字未改：仍要求 APP_VERSION 与 versionCode 递增', () => {
+test('应用升版须同时递增 APP_VERSION 与 versionCode', () => {
   const src = read('release/check-ready.mjs');
   assert.match(src, /check\('app-version-bumped'/, 'app-version-bumped 这道门被删了？');
   assert.match(src, /check\('apk-versioncode-bumped'/, 'apk-versioncode-bumped 这道门被删了？');
   // 两条门的失败文案还在（改了就该是一次显式改动）
   assert.match(src, /APP_VERSION 没递增/);
-  assert.match(read('release/lib/content-refresh.mjs'), /不大于\*\*线上真值\*\*|不大于\*\*基线发布\*\*/);
+  assert.match(src, /versionCode 没递增/);
 });
 
-test('same-app 模式要求真跑门的旧基底（不许用“新 main + 夹具”假冒旧版）', () => {
+test('两种模式的 Web 升级验证都要求同一份线上旧站', () => {
   const src = read('release/check-ready.mjs');
-  assert.match(src, /requireBaseline: Boolean\(c\.sameAppRefresh\)/, 'live-web-e2e 在同 app 模式下必须要求旧基底');
+  assert.match(src, /baseline: c\.baseline/);
   const live = read('release/lib/live.mjs');
-  assert.match(live, /pickSameAppBaseline\(/, '旧基底 tag 必须从 git tag 里挑，不能写死');
-  assert.match(live, /downloadLiveContentFile\(/, '旧内容必须是**线上已发布的那份字节**，不是仓库内置副本');
+  assert.match(live, /SUOFEI_REQUIRE_BASELINE: '1'/);
+  assert.match(live, /SUOFEI_BASELINE_FILES/);
   assert.match(live, /SUOFEI_BASELINE_WEB_DIR/);
   const e2e = read('web/tests/e2e-cdp.mjs');
   assert.match(e2e, /SUOFEI_REQUIRE_BASELINE/, 'e2e 里要求验更新链时，缺旧基底必须报红而不是静默跳过');
@@ -232,17 +149,12 @@ test('只在同 app 模式成立的门单独成表，默认（升版）模式跳
   const m = /const SAME_APP_ONLY_IDS = Object\.freeze\(\[([\s\S]*?)\]\);/.exec(src);
   assert.ok(m, '找不到 SAME_APP_ONLY_IDS —— 那些门若在默认模式里也跑，一次正常升版会被误判成红');
   const ids = [...m[1].matchAll(/'([a-z0-9-]+)'/g)].map((x) => x[1]);
-  for (const id of [
-    'same-app-baseline-tag',
+  assert.deepEqual(ids, [
     'same-app-app-version-unchanged',
     'same-app-version-code-unchanged',
     'same-app-android-source-identical',
     'same-app-web-source-scope',
-    'same-app-content-delta',
-    'same-app-content-bumped',
-  ]) {
-    assert.ok(ids.includes(id), `SAME_APP_ONLY_IDS 缺 ${id}`);
-  }
+  ]);
   // APK 五门**不在**这张表里：它们在**两种模式**下都要真跑。
   for (const apkGate of ['apk-present', 'apk-builtin-same-source', 'apk-signing', 'apk-identity']) {
     assert.ok(!ids.includes(apkGate), `APK 门 ${apkGate} 被挪进“只在同 app 模式”的表 —— 升版发布就没人查它了`);

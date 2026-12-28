@@ -1,4 +1,4 @@
-# 一次 tag 触发的完整发布：内容 → 两端产物 → 就绪检查 → Pages → Release。
+# 一次 tag 触发的完整发布：内容 → 两端产物 → 就绪检查 → Release → Pages。
 #
 # ═══════════════════════════════════════════════════════════════════════════════
 # 两种发布模式（2026-10-19 接线）
@@ -22,9 +22,8 @@
 #   3. **同一 tag 可能产生两次 run**（push→正常升版；dispatch→same-app）：
 #      · 只有「显式 `mode=same-app-content-refresh` **且** `dry_run=false` **且**全部门 PASS」那一条能碰
 #        Pages / Release / `latest.json`（门在发布步骤**之前**真跑，且 `check-ready` 的结论不 ready 时**退出码非 0**）；
-#      · 另一条（正常升版）在**构建前的 preflight 就红**（见「前置闸」），**不构建、不部署、不建 Release**；
-#      · 两条共用同一个 `concurrency` 组（同一个 tag ref）⇒ **排队、不互相 cancel**（`cancel-in-progress: false`），
-#        于是也不会同时改 `latest.json`。
+#      · 另一条（正常升版）在构建前核对线上版本时失败，不构建、不部署、不建 Release；
+#      · 只有相同 github.ref 的运行会共用并发组。手动从 master 运行与推送 tag 的 ref 不同。
 #   4. **两种模式各自真回归**：正常升版在「应用版本未递增」时**红**（`app-version-bumped`，一字未放松）；
 #      same-app 用 `same-app-*` 的**替代正面断言**放行（比“递增”更严：要求三个值**相等**）。
 #
@@ -60,8 +59,7 @@ permissions:
   pages: write      # 部署 Pages
   id-token: write   # Pages 部署需要
 
-# 同一个 tag 的两种 run **共用一组** ⇒ 排队执行、`cancel-in-progress: false` ⇒ 不互相 cancel，
-# 也不会同时动 Pages / Release / `latest.json`。
+# 按触发工作流的 ref 分组。不同 ref 的部署仍可能并发。
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -109,32 +107,17 @@ jobs:
           echo "RELEASE_TAG_SHA=${TAG_SHA}" >> "$GITHUB_ENV"
           echo "工作树 HEAD == tag ${RELEASE_TAG} 的 commit：${TAG_SHA}"
 
-      # ── 【硬要求 3】正常升版模式**不得**用于「应用版本已发布过」的 tag ──────────
-      # 判据是一手事实（git tag 列表），不猜：**同 app 版本还有别的发布 tag** ⇒ 这次就不可能是升版发布
-      # （升版的定义就是应用版本变大），那它只能是同 app 版本的内容刷新 ⇒ 必须显式 dispatch 那个模式。
-      # 于是「同一 tag 的 push run」在这里就红，**不构建、不部署、不建 Release**，也就碰不到 Pages/latest。
-      - name: 前置闸：正常升版模式不得用于「应用版本已发布过」的 tag
-        run: |
-          set -euo pipefail
-          APP_V="${RELEASE_TAG#v}"; APP_V="${APP_V%%+*}"
-          if [ "$RELEASE_MODE" = "same-app-content-refresh" ]; then
-            echo "模式=same-app-content-refresh：tag 的应用版本 ${APP_V} 按定义**不递增**（由 same-app-* 门正面断言它与线上现值、旧基线 tag 三者相等）。"
-            exit 0
-          fi
-          SAME_VERSION_TAGS=$(git tag -l "v${APP_V}+content-*" | grep -vxF "$RELEASE_TAG" || true)
-          if [ -n "$SAME_VERSION_TAGS" ]; then
-            echo "::error::tag ${RELEASE_TAG} 的应用版本 ${APP_V} 已有别的发布 tag："
-            printf '::error::  %s\n' $SAME_VERSION_TAGS
-            echo "::error::⇒ 这是一次**同 app 版本的内容刷新**，正常升版模式的递增门会把它判红（这是故意的）。"
-            echo "::error::⇒ 请在可 dispatch 的 ref 上用 workflow_dispatch 显式选 mode=same-app-content-refresh（dry_run=false）重跑。"
-            echo "::error::本次 run：不构建、不部署 Pages、不建 Release、不动 latest.json。"
-            exit 1
-          fi
-          echo "模式=release（正常升版）：应用版本 ${APP_V} 之前没有任何发布 tag ⇒ 这是一次真升版。"
-
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+
+      # 仅校验已选模式。未上线的 tag 不能作为已发布应用的版本依据。
+      - name: 构建前核对发布模式与线上版本
+        run: |
+          node --input-type=module <<'NODE'
+          import { checkReleaseMode } from './release/lib/published-baseline.mjs';
+          console.log(await checkReleaseMode(process.env.RELEASE_TAG, process.env.RELEASE_MODE));
+          NODE
 
       - name: 安装项目本地依赖（ajv）
         # 必需：产物就绪检查里的 schema-validation 会跑 tools/validate-content.mjs，
@@ -247,6 +230,7 @@ jobs:
           if (wantSha !== headSha) bad.push(`tag commit ${JSON.stringify(wantSha)} ≠ 实际 HEAD ${JSON.stringify(headSha)}`);
           if (got.tag !== wantTag) bad.push(`release-manifest.releaseTag.name=${JSON.stringify(got.tag)} ≠ RELEASE_TAG=${JSON.stringify(wantTag)}`);
           if (got.sha !== wantSha) bad.push(`release-manifest.sourceCommit=${JSON.stringify(got.sha)} ≠ tag/HEAD=${JSON.stringify(wantSha)}`);
+          if (m.app?.androidVariant !== 'release' || m.apk?.buildType !== 'release') bad.push('正式工作流要求 release 变体和 release APK');
           if (got.mode !== wantMode) bad.push(`release-manifest.mode=${JSON.stringify(got.mode)} ≠ 本次模式 ${JSON.stringify(wantMode)}`);
           if (bad.length) {
             for (const b of bad) console.log(`::error::${b}`);
