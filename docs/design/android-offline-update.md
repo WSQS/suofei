@@ -1,9 +1,7 @@
-# Android 离线更新设计（工作线 D）
+# Android 离线更新设计
 
-- 状态：**v0 草案 → 已在 Android 骨架里落成可运行实现**（2026-10-14）。对应代码：`android/app/src/main/java/dev/sopho/suofei/`。
-- 依据：`CONTEXT.md` 的离线与更新硬需求；`docs/design/content-contract.md` 第 2/4 节（内容 JSON 与版本语义）。
-- 适用端：**Android**。Web 端的资源缓存与内容存储是另一套实现，只共用**协议与语义**，不共用代码与版本号（见第 9 节）。
-- 已验证/未验证的边界见第 10 节；本文件里的接口决定见第 11 节（**待用户确认**）。
+- [开发指南](../android.md) · [项目状态与验证范围](../status.md) · [内容契约](content-contract.md) · [更新代码](../../android/app/src/main/java/dev/sopho/suofei/update/)
+- 第 10 节保留 2026-10-14 至 15 日的初次验证记录。第 11 节列出已实现的接口。Web 由 [Service Worker](../../web/README.md) 管理整站更新。
 
 ## 1. 两层内容：APK 内置 vs 已下载
 
@@ -14,7 +12,7 @@
 
 - 不变量：**任何时刻都能读到一份完整内容**。内置内容缺失或损坏属于打包事故（UI 如实报错，不伪造内容）；已下载内容损坏时自动退回内置内容。
 - 内置内容是「该次发布的完整内容」，不是增量基线：更新下载的也是一份**完整** JSON，不做差分补丁。
-- **内置内容已是真实产物**（2026-10-14）：`assets/content/content.json` ＝ `dist/content.json`（真实 19 首、23899 字节、sha256 `f58f945a…`，与源文件字节一致）；占位夹具与 `FIXTURE-README.md` 已删除。以后每次发新版内容重做一次替换（见 `android/README.md`「内置内容」）。链路不变。
+- **内置内容已是真实产物**（2026-10-14）：`assets/content/content.json` ＝ `dist/content.json`（真实 19 首、23899 字节、sha256 `f58f945a…`，与源文件字节一致）；占位夹具与 `FIXTURE-README.md` 已删除。内置内容随交付批次同步，见[录入指南](../content-intake.md)与[发布指南](../../release/README.md)。
 
 ## 2. 更新检查协议（接口决定 A）
 
@@ -31,21 +29,21 @@
 |---|---|---|---|
 | `formatVersion` | 是 | 整数 | 内容**结构**版本。高于本应用支持值 ⇒ 拒绝激活，保留旧内容 |
 | `contentVersion` | 是 | 字符串 | 内容版本（契约 §4 的单调递增字符串），与载荷内的 `contentVersion` 必须一致 |
-| `url` | 是 | 字符串 | 内容快照地址；允许绝对 URL，也允许相对 `{BASE_URL}` 的路径 |
-| `sha256` | 是 | 64 位十六进制 | 内容快照的 SHA-256。**缺全省略号一律拒绝更新（fail-closed）** |
+| `url` | 是 | 字符串 | 内容快照地址。相对路径按清单文件所在目录解析 |
+| `sha256` | 是 | 64 位十六进制 | 内容快照的 SHA-256。缺失或格式错误时拒绝更新 |
 | `size` | 否 | 整数 | 字节数；给了就强制比对 |
 | `minAppVersionCode` | 否 | 整数 | 需要的最低应用 `versionCode`；更高则只提示升级应用，不动内容 |
 
-示例（形状，不是真实内容）：
+示例取自 2026-10-23 的[发布回执](../local-stage-delivery.md#release-2026-10-23-4)，该地址随后续部署可能失效。
 
 ```json
 {
-  "formatVersion": 1,
-  "contentVersion": "2026.10.14.2",
-  "url": "2026.10.14.2/content.json",
-  "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-  "size": 4096,
-  "minAppVersionCode": 1
+  "formatVersion": 3,
+  "contentVersion": "2026.10.23.4",
+  "url": "2026.10.23.4/content.json",
+  "sha256": "6e78eb3232d1600d6b527e07f7bd7ba02078f3cc59f286edab4037ea922c8718",
+  "size": 47124,
+  "minAppVersionCode": 5
 }
 ```
 
@@ -68,7 +66,7 @@
 3. 内置内容也读不出来 ⇒ 抛异常，UI 如实显示「内容不可用」；**不伪造、不静默空列表**。
 
 - `formatVersion` 更高时的处理（契约要求「保留旧内容、不去解析」）：**不解析**该版本，退回内置内容，并在磁盘上原样保留它（不删除）。这条在「应用被降级」时是真会发生的：新版应用装过 `formatVersion=2` 的快照，旧版应用再打开时不能拿旧解析器去读新结构。
-- `ContentRepository.installedContentBroken()` 如实报告「已安装版本坏了、本次读的是内置内容」，供「内容更新」页面展示。
+- `ContentRepository.installedContentBroken()` 可判断指针存在但快照不可读。当前界面未调用此方法，启动降级时不单独提示。
 - 上述降级路径有 JVM 单测实测（`ContentRepositoryTest`，6 例，含损坏、指针不一致、结构过新三种退化）。
 
 ## 4. 本地存储布局（接口决定 B）
@@ -129,11 +127,11 @@ filesDir/content/
 | SHA-256 不符（下载损坏/被篡改） | 报 `CHECKSUM_MISMATCH` | 丢弃下载，旧内容保留 |
 | 内容 JSON 非法 / 载荷版本与清单不符 | 报 `PAYLOAD_INVALID` | 不落盘，旧内容保留 |
 | 落盘或**写生效指针**失败（磁盘满 / IO 错误） | 报 `IO`（`InstallResult.Refused`，不抛异常） | 未切换；**不留无人引用的快照目录**、清掉半个 `current.tmp`；旧内容继续生效 |
-| 已生效快照后来损坏 | 读取时退回内置内容 | 仍可读，且如实提示 |
+| 已生效快照后来损坏 | 读取时退回内置内容 | 仍可读，见第 3 节 |
 
 **没有「事后回退」这一条**（已按用户决定删除，见第 6 节开头）。
 
-所有失败都满足同一个不变量：**读者看得到的内容不变，且失败原因对用户可见**。
+更新失败时保留原有内容，关于页可查看检查结果。启动时读取已有快照的降级行为另见第 3 节。
 
 ## 7. 新版可删改（不是只累积）
 
@@ -156,10 +154,12 @@ filesDir/content/
 | 内容结构版本 | JSON `formatVersion` | `1` | 解析兼容性；更高 ⇒ 拒绝解析 |
 | 内容版本 | JSON `contentVersion` + 清单同名字段 | `2026.10.14.1` | 更新比较与本地目录命名 |
 
-- 三者**不共用一个号**；界面底部同时显示「应用 x.y.z (code) · 内容 <contentVersion>（来源：内置/已下载）」。
-- Web 端同理：应用资源缓存键与内容存储键分开（由工作线 E 实现），本文件只定义 Android 侧。
+- 关于页分别显示应用版本和内容版本，Android 在版本组下提供内容更新按钮和状态说明。
+- Web 站点按应用版本与内容修订号共同命名缓存，页面资源与内容一起切换。
 
-## 10. 已验证 / 未验证
+## 10. 初次验证记录（2026-10-14 至 15 日）
+
+下列数字及未验项仅对应当时的构建。此后已有模拟器与正式发布记录，参见[历次回执](../local-stage-delivery.md)和[项目状态](../status.md)。
 
 **已验证（可复现）**
 - `./gradlew assembleDebug` 通过；APK 内 `assets/content/content.json` 存在且与源文件字节一致（命令见 `android/README.md`）。
@@ -180,23 +180,23 @@ filesDir/content/
 - 未做应用升级（`versionCode` 增长）的真机验证。
 - 未在真机上验证「删掉上一个快照」对真实用户路径的影响（它没有界面入口，所以预期无影响，但未在设备上观察过）。
 
-## 11. 接口决定（暂定，待用户确认）
+## 11. 已实现的接口与依赖
 
 判据：这些是「明天改它，别人也要跟着改」的东西。每条给出依赖者与改动面。
 
-| # | 接口 | 暂定值 | 谁依赖 | 改动要动哪里 |
+| # | 接口 | 约定 | 谁依赖 | 改动要动哪里 |
 |---|---|---|---|---|
 | A1 | 清单文件名与路径 | `content/latest.json`（相对 `BASE_URL`） | 发布脚本、Web 端、已发布客户端 | `UpdateEndpoint.MANIFEST_PATH`；已发布客户端无法兼容改名 ⇒ 需保留旧路径 |
 | A2 | 清单字段名 | `formatVersion` / `contentVersion` / `url` / `sha256` / `size` / `minAppVersionCode` | 同上 + 服务器产物 | `UpdateProtocol.kt`（字段常量、解析）＋ `UpdateManifestParserTest` 的字段名断言 |
 | A3 | 校验强度 | `sha256` **必填**，缺失即拒绝更新 | 发布脚本必须产出哈希 | `UpdateManifestParser`；放宽＝降低「损坏/篡改也能激活」的防线 |
-| A4 | `url` 允许相对路径 | 允许（按 `BASE_URL` 解析） | 发布脚本可自由换域名 | `ContentUpdater.resolveUrl` |
+| A4 | `url` 允许相对路径 | 允许（按清单文件 URL 解析） | 发布脚本与 Android 下载器 | `ContentUpdater.resolveUrl` |
 | A5 | 内容体积上限 | 32 MiB | 未来内容规模 | `ContentUpdater.MAX_CONTENT_BYTES` |
-| A6 | 下载协议 | 明文 HTTPS `GET`，不支持断点续传 | 发布侧带宽/成本 | 若日后要续传需改清单与 `ContentUpdater` |
+| A6 | 下载协议 | 正式站点使用 HTTPS `GET`，不支持断点续传 | 发布侧带宽/成本 | 若日后要续传需改清单与 `ContentUpdater` |
 | B1 | 本地目录布局 | `filesDir/content/{current,staging,versions/<v>/{content.json,meta.json}}`（**无 `previous`**，用户 2026-10-14 定） | 已发布客户端的磁盘状态；日后若做导入/导出工具 | `ContentStore` 常量；改动需要迁移逻辑 |
 | B2 | 快照保留策略 | **只留当前版本一个快照，不做事后回退**（用户 2026-10-14 拍板，取代早先的「当前＋上一个」） | 存储占用 vs 「能不能撤回一次坏更新」 | `ContentStore.pruneOldVersions`；要恢复回退＝重新引入指针 + 界面入口（现在一个都没有） |
 | C1 | 应用内读取入口 | `ContentRepository.load()` 单一入口，已下载优先、失败退回内置 | 所有 UI 代码 | `ContentRepository` |
 | C2 | `formatVersion` 更高的行为 | 不解析、退回内置、磁盘上保留该快照 | 与 A2 配套；Web 端需同样语义 | `ContentStore.loadActive` |
-| C3 | 空内容/无笔记语义 | `notes == null` ⇒ 显示「（无笔记）」，绝不生成占位笔记 | 内容线产出、Web 端一致性 | `PoemScreen`；契约 §2 已定 `notes: null` |
+| C3 | 空内容/无笔记语义 | `notes == null` 时隐藏笔记入口与内容 | 内容线产出、Web 端一致性 | `PoemScreen`；契约 §2 已定 `notes: null` |
 
 ## 12. 早期提出的三处契约问题：均已由契约线解决（2026-10-14 更新）
 
@@ -204,6 +204,6 @@ filesDir/content/
 
 1. ~~`contentVersion` 比较规则措辞~~ → **已解决**：契约新增 §4.1（`[年,月,日,N]` 数值逐段比较；release/dev 两类版本串；单调性由发布流水线显式给出并强制），与本端 `ContentVersion` 的数值分段实现一致。
 2. ~~`dist/content.json` 示例缺 `authorSortKey`/`titleSortKey`~~ → **已解决且结论相反**：契约 §2.1.1 决定**不发布任何排序字段**（编译期是唯一排序权威），产物改用整数 `orderInSource`；本端 `Domain.kt` 已按「产物给了 `orderInSource` 就照数组次序渲染、一首都没有才本机兜底」实现。
-3. ~~`dynastyLabel`/`dynastyOrder` 冗余字段~~ → **已解决**：契约 §2.1 写明「诗对象里的是冗余快照，**权威是顶层 `dynasties` 声明表**」，与 `ContentParser` 的实际行为一致（组序/组名一律读声明表）。
+3. ~~`dynastyLabel`/`dynastyOrder` 冗余字段~~ → v1 曾由顶层声明表决定组序和组名。v2 起删除冗余字段，顶层 `dynasties` 改为有序名称数组，单篇 `dynasty` 按名称对应。
 
 后续如再发现契约层问题，按同样格式记在这里并由负责人转交用户，**D 线不自行改契约字段**。

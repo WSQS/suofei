@@ -5,10 +5,7 @@
 > 1. 「先把内容更新吧，也就是版本号不变只更新内容吧」
 > 2. 「不对，应该更新 Release 和 apk，这样下载新的 apk 不用联网；不用添加新的工作流，直接复用已有工作流」
 >
-> 所以本文件描述的是**最终口径**：**应用对外版本号不变**（`versionName 0.1.3` / `versionCode 4` /
-> `APP_VERSION 0.1.3` / `formatVersion 2`），**照常产出一份新 APK 与一个 Release**，只有内容的
-> `contentVersion` 递增。第一轮曾被理解成「不发 APK」，那是**错的**，已在代码里作废
-> （`--content-only` 现在会直接报错并指回本路径）。
+> 本模式保持应用与结构版本不变，递增内容版本，重新制作完整 APK、站点和 Release。首次设计以 `0.1.3`、`versionCode 4`、格式 v2 为例。现行基准见[项目状态](../status.md)。早期「不发 APK」的理解已撤回，`--content-only` 会报错。
 
 ## 1. 这条路径是什么
 
@@ -17,7 +14,7 @@
 | 产物 | 变不变 |
 |---|---|
 | `dist/content.json` / 站点 `content.json` / Android 快照 `content/<ver>/content.json` | **新**（`contentVersion` 递增，严格大于线上真值） |
-| `content/latest.json`（Android 前馈清单） | **新**（`contentVersion`/`sha256`/`size` 新的；`minAppVersionCode` 显式写 **3**：0.1.2/vc3 也能读 format 2） |
+| `content/latest.json`（Android 前馈清单） | **新**（`contentVersion`/`sha256`/`size` 新的；`minAppVersionCode` 显式写能读取本次格式的最低应用版本码，格式 v3 用 `5`） |
 | APK | **重新打包**（内置新内容；**同版本号**——`versionName`/`versionCode` 一个都不动） |
 | Release | **新建**（新 tag）；历史 Release 与旧 tag 的资产**不动** |
 | 站点壳（HTML/JS/CSS） | 只有**内容修订协议**那几个文件（见 §7）；渲染/解析/样式/标记逐字节不变 |
@@ -56,28 +53,27 @@ Web 的更新通道是 Service Worker。浏览器只在 **`sw.js` 的字节变�
 - APK 内置内容**与 `dist` 同源逐字节相同**（`apk-builtin-same-source` 真跑）；
 - `versionName`/`versionCode` 不变 ⇒ 这是**同版本号重打包**；覆盖安装的合法性与签名一致性照旧由
   平台校验（同签名 + 同 code 允许 `-r` 覆盖）；
-- 因为应用代码没变，**`android/` 的进包源码必须与基线 tag 逐字节相同**（只允许
-  `assets/content/content.json` 变）。这条在 `same-app-android-source-identical` 里是硬门。
+- `same-app-android-source-identical` 检查 `android/` 目录。与基线相比，只允许内置 `app/src/main/assets/content/content.json` 和 `app/src/test/` 下的已跟踪改动。未跟踪文件也会被拦截，目录内的 README 同样受限。
 
 ## 4. 门在两种模式下的对照
 
-默认模式（正常升版）的守卫**一字未改**；两种模式共用的门也照旧。
+目标是让 `config.js`、`sw.js` 的 `CONTENT_REVISION` 和清单的 `contentVersion` 三者一致。**静态检查有一处漏检**。[`app-version-agree`](../../release/check-ready.mjs) 在比较修订号之前就返回了。单独把 `sw.js` 的内容修订改成旧值，下面两项版本检查都会放行。[构建读回](../../release/lib/content-refresh.mjs)和 [Web 端到端测试](../../web/tests/e2e-cdp.mjs)另有校验。修复与回归测试见[待办](../status.md)。
 
 | 门 | 默认（升版） | 同 app 内容刷新 | 说明 |
 |---|---|---|---|
-| `app-version-agree`（两处常量 + tag 应用版本） | 跑 | 跑 | **追加**了内容修订对账：`config.js == sw.js == manifest.contentVersion`、缓存名形状、前缀未变 |
+| `app-version-agree`（两处常量 + tag 应用版本） | 跑 | 跑 | 检查应用版本，与内容修订号分开，见上方限制 |
 | `app-version-bumped`（APP_VERSION 必须递增） | **跑** | **SKIP** | 本模式的定义就是「不变」⇒ 前提被取代；由 `same-app-app-version-unchanged` **正面断言**它 == 线上现值 == 基线 tag 里的值 |
 | `apk-versioncode-bumped`（versionCode 必须递增） | **跑** | **SKIP** | 同上；由 `same-app-version-code-unchanged` 正面断言它 == 同 app 版本旧 tag 里的值 |
 | `apk-present` | 跑 | **跑** | 本模式**确实产 APK** |
 | `apk-builtin-same-source`（APK 内置 == dist == Web） | 跑 | **跑** | 最关键的一条 |
-| `apk-identity`（包名 / versionCode / versionName） | 跑 | **跑** | 会显示 versionCode 4 / versionName 0.1.3 |
+| `apk-identity`（包名 / versionCode / versionName） | 跑 | **跑** | 对照本次应用身份 |
 | `apk-signing`（正式证书、非 debug） | 跑 | **跑** | debug 变体时如实标黄（不能用于正式发布） |
 | `version-monotonic` / `same-app-content-bumped` | 前者跑 | 两条都跑 | 后者比**线上真值**（站点 `content/<ver>/content.json` 对应的已发布版本）与**基线 tag 的内容版本**，取严 |
-| `same-app-baseline-tag` | — | 跑 | 挑「同 app 版本的旧发布 tag」（`v0.1.3+content-*`，排除本次 tag，取内容版本最大者） |
-| `same-app-android-source-identical` | — | 跑 | `git diff --name-only <基线tag> -- android/` 只许 `assets/content/content.json`；未跟踪文件必须为 0 |
+| `same-app-baseline-tag` | — | 跑 | 挑「同 app 版本的旧发布 tag」（`v<应用版本>+content-*`，排除本次 tag，取内容版本最大者） |
+| `same-app-android-source-identical` | — | 跑 | `git diff --name-only <基线tag> -- android/` 允许内置内容和已跟踪的 `app/src/test/` 变更，不许未跟踪文件 |
 | `same-app-web-source-scope` | — | 跑 | 已发布文件中：冻结集（`index.html`/`styles.css`/`app/content.js`/`app/render.js`）不许变；改动必须逐条登记在 `WEB_PRODUCT_CHANGE_ALLOWLIST`（带理由）；其余一律红 |
 | `same-app-content-delta` | — | 跑 | 相对**线上已发布那一份内容**：已发布作品**逐首逐字段**未变（不删、不改字句）、确有新增、组名不删不乱序。**唯一的例外**是 `PUBLISHED_POEM_FIELD_EDITS` 里逐首登记的**排序键**改动（只许 `orderInSource` / `tags[].orderInTag`，且标签 id/数量不许变；`orderInSource` 只放行「正整数 → 正整数」与「**null → 正整数**」——后者是必填键补齐的迁移方向，整数 → null 仍红）；登记了却没变（声明过期）也红 |
-| `content-revision-stamped` | 跑 | 跑 | 缓存名含修订、前缀未变、修订 == contentVersion、不是 `dev` |
+| `content-revision-stamped` | 跑 | 跑 | 比对 `config.js` 修订与清单，检查 `sw.js` 缓存名结构，不单独比对其修订值 |
 | 三条真跑门（Web e2e / Android JVM 单测 / MD 契约对照） | 跑 | 跑 | 同 app 模式还**要求** e2e 拿到「真旧基底」才许跑（见 §6） |
 
 结论行也分开：本模式只会写
@@ -127,42 +123,29 @@ Web e2e 的第 9 节用**真·旧基底**跑：`tag 的 web/** ＋ 线上已发�
 **冻结不变**（改了就不是「只换内容」）：`web/index.html`、`web/styles.css`、`web/app/content.js`、`web/app/render.js`。
 **不进 APK、也不参与判定**：`web/tests/**`、`web/scripts/**`、`web/fixtures/**`、`web/README.md`。
 
-Android 侧：`android/` 的**进包源码**与基线 tag 逐字节相同（只允许 `assets/content/content.json`）；
-`android/app/src/test/**`（JVM 单测）跟着内容线更新是正当的，但**不进 APK**，门会单列出来供审查。
+Android 侧按整个 `android/` 目录与基线 tag 的差异检查，只允许 `app/src/main/assets/content/content.json` 和 `app/src/test/**`。后者为 JVM 单测，会单独列出。目录内的 README 也受此检查约束，所以现行[开发指南](../android.md)放在 `docs/`。
 
-## 8. 未做 / 不声称
+## 8. 发布与验证范围
 
-- **没有**新增工作流：复用 `.github/workflows/release.yml`（`v*` tag 照旧触发），2026-10-19 起该文件的 `workflow_dispatch`
-  多了一个**显式 `mode` 选项**把 `--same-app-content-refresh` 传给 `build` 与 `check-ready`（见 §10）。
-- **没有**在 CI 上真跑过（与所有既往工作流一样）：本地证据是 debug 变体 + debug 签名；
-  正式证书那条门（`apk-signing`）只有在 CI 的 release 变体下才会真跑。
+- 复用 [.github/workflows/release.yml](../../.github/workflows/release.yml)。2026-10-19 起，`workflow_dispatch` 的显式 `mode` 选项会把 `--same-app-content-refresh` 传给构建和检查两步（见 §10）。
+- 最初只在本机用 debug 签名演练。后续 [CI 已完成正式签名与发布](../local-stage-delivery.md#release-2026-10-23-4)。
 - **没有**在真机上安装/覆盖升级验证；模拟器上的同版本号覆盖安装是**另一条证据**，不等于真机。
 - **没有**做「旧包理解内容修订」：0.1.3 的旧包看到的就是「站点有新版本」，文案无信息量。
-- **没有**把这条路径接进 App 的自动安装：应用代码升级照旧只提示下载（第一版共识）。
+- Android 应用内只检查内容更新，升级应用需要用户自行下载安装 APK。
 - 不声称原子性：Pages 与 Release 的生效延迟由服务商决定。
 
-## 9. 怎么跑（本地演练）
+## 9. 本地演练
+
+前置环境、版本选择与命令见[发布指南](../../release/README.md)。完整演练使用本批候选的 `RELEASE_TAG` 和新的输出目录。此模式在构建和就绪检查两步都必须显式指定。
 
 ```bash
-# 1) 构建（debug 变体演练；正式发布由 CI 用 release 变体 + 四项签名 secrets）
-node release/build-release.mjs \
-  --tag "v0.1.4+content-2026.10.19.3" \
-  --android-variant debug \
-  --same-app-content-refresh \
-  --min-app-version-code 5
-
-# 2) 就绪检查（三条真跑门会真的起浏览器/跑 Gradle；要 CHROME_BIN 与 JAVA_HOME）
-#    ⚠ 退出码：结论不是「就绪」时**一定**非 0（曾黄/跳过也 exit 0，那会让 CI 照发 —— 见 §10.4）
-CHROME_BIN='C:/Users/wsqsy/AppData/Local/Chromium/Application/chrome.exe' \
-  JAVA_HOME='C:/Users/wsqsy/.jdks/ms-17.0.17' \
-  node release/check-ready.mjs --same-app-content-refresh --out release/out
-
-# 单独迭代 Web e2e：
-node release/check-ready.mjs --same-app-content-refresh --live-only
+out_dir="$(mktemp -d)"
+node release/build-release.mjs --tag "${RELEASE_TAG:?请先设置本次候选的完整 tag}" \
+  --same-app-content-refresh --android-variant debug --min-app-version-code 5 --online --out "$out_dir" &&
+node release/check-ready.mjs --same-app-content-refresh --out "$out_dir"
 ```
 
-⚠ 同一份产物目录里重复跑同一个 `contentVersion` 会被编译器拦住（`VERSION_NOT_MONOTONIC`，这是对的）：
-演练前先 `rm -rf release/out`，或换一个 `--out`。
+同版本刷新还需真实旧基底和有效的新增内容，拿已发布版本重复执行会触发版本或内容差异检查。
 
 ## 10. CI 接线（2026-10-19）
 
@@ -190,7 +173,7 @@ workflow_dispatch:
 ### 10.3 Release 说明按模式换模板
 
 - 升版：`release/notes/release-notes.md`；
-- 同 app 内容刷新：`release/notes/release-notes-same-app.md`（写清「应用版本没变、只有内容变」）。
+- 同应用版本刷新优先使用 `release/notes/release-notes-same-app-<内容版本>.md`，没有专稿时回退到 `release/notes/release-notes-same-app.md`。
   CI 用 `@TAG@` / `@APP_VERSION@` / `@CONTENT_VERSION@` / `@PREVIOUS_CONTENT_VERSION@` / `@VERSION_CODE@` 注入真实值。
 
 ### 10.4 修掉的一个真缺陷：结论说「不推进」却 exit 0
@@ -210,8 +193,8 @@ workflow_dispatch:
 另：`debug` 变体在**两种模式**下都先判成演练口径（`ready=false, exit 0`）—— debug 签名过不了
 `apk-signing`，所以 debug 构建永远不许说出「可以按新 tag 建 Release」那句话。
 
-### 10.5 未做的
+### 10.5 验证范围
 
-- 仍未在真机上安装/覆盖升级（模拟器为验收基准）；
-- CI 上的第一次 same-app dispatch 结果以当次 run 回执为准，不预先宣称。
+- 本次正式 APK 未做安装或覆盖升级测试，模拟器验收使用开发包。
+- CI 已有同版本刷新记录，详见[发布回执](../local-stage-delivery.md#release-2026-10-23-4)。
 
