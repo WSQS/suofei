@@ -1,0 +1,189 @@
+name: PR CI
+
+# pull_request 默认检出 refs/pull/<编号>/merge。所有 PR（含纯文档）跑同一组检查。
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # 启用 -e 和 pipefail，tee 不掩盖测试失败
+
+jobs:
+  content:
+    name: 文档与内容
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - &install
+        run: npm ci --no-audit --no-fund
+
+      - name: Node.js 测试
+        run: |
+          npm test -- --test-reporter=tap 2>&1 | tee node-tests.tap
+          grep -Ex '# tests [1-9][0-9]*' node-tests.tap
+          grep -Fx '# fail 0' node-tests.tap
+          grep -Fx '# cancelled 0' node-tests.tap
+          grep -Fx '# skipped 0' node-tests.tap
+          grep -Fx '# todo 0' node-tests.tap
+
+      - name: 检查全仓库 Markdown 表格
+        if: ${{ !cancelled() }}
+        run: |
+          git ls-files -z -- ':(icase)*.md' ':(icase)*.markdown' |
+            xargs -0 node tools/check-doc-tables.mjs | tee tables.log
+
+      - name: 核对诗源清单、内容契约与两端副本
+        if: ${{ !cancelled() }}
+        run: |
+          exec > >(tee content.log) 2>&1
+          node tools/gen-tracked-poems-manifest.mjs
+          git diff --exit-code -- content/tracked-poems.json
+          npm run check:content
+          npm run build:content
+          npm run validate:content
+          node tools/check-fieldset.mjs
+          node web/scripts/prepare-dev-content.mjs --from dist/content.json
+          test -s web/content.json
+          node tools/check-bundled-content.mjs
+
+      - name: 保存文档、内容和 Node.js 报告
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: content-reports-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: |
+            node-tests.tap
+            tables.log
+            content.log
+
+  web:
+    name: Web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - name: 准备 Chrome、中文字体和本次诗集
+        run: |
+          browser=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)
+          "$browser" --version
+          echo "CHROME_BIN=$browser" >> "$GITHUB_ENV"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk fontconfig
+          test -n "$(fc-list :lang=zh)"
+          npm run build:content
+
+      - name: 浏览器端到端、离线和本地更新
+        run: |
+          node web/tests/e2e-cdp.mjs 2>&1 | tee e2e.log
+          grep -Ex '通过 ([1-9][0-9]*) / \1' e2e.log
+          # 依赖已发布旧站点的升级验证留给发布流程。
+          if grep -E '^SKIP' e2e.log | grep -v '^SKIP  旧基底没提供（'; then exit 1; fi
+          # 浏览器脚本将截图失败记为警告，PR 还要求交付截图。
+          if grep '^WARN  截图失败' e2e.log; then exit 1; fi
+          test -s web/tests/artifacts/02-index-real-content.png
+          test -s web/tests/artifacts/dom-dumps.txt
+
+      - name: Markdown 跨端对照
+        if: ${{ !cancelled() }}
+        run: |
+          node web/tests/md-conformance.mjs 2>&1 | tee markdown.log
+          grep -Ex '通过 ([1-9][0-9]*)/\1' markdown.log
+          if grep '^SKIP' markdown.log; then exit 1; fi
+          test -s web/tests/artifacts/md-conformance.json
+
+      - name: 保存浏览器报告和截图
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-reports-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: |
+            e2e.log
+            markdown.log
+            web/tests/artifacts/md-conformance.json
+            web/tests/artifacts/dom-dumps.txt
+            web/tests/artifacts/*.png
+
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: 准备 Android SDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'platform-tools'
+
+      - name: JVM 单测与 Debug APK 构建
+        working-directory: android
+        run: |
+          ./gradlew --no-daemon --no-build-cache --continue :app:testDebugUnitTest :app:assembleDebug 2>&1 | tee gradle.log
+
+      - name: 核对 JVM 报告和 APK 内置诗集
+        run: |
+          node --input-type=module <<'NODE'
+          import { readUnitTestCounts } from './release/lib/android-work.mjs';
+          const counts = readUnitTestCounts('android');
+          console.log('JVM', counts);
+          if (!counts?.tests || counts.failures || counts.skipped) process.exit(1);
+          NODE
+          unzip -p android/app/build/outputs/apk/debug/app-debug.apk assets/content/content.json |
+            cmp - android/app/src/main/assets/content/content.json
+
+      - name: 保存 JVM 报告和构建日志
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-reports-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: |
+            android/gradle.log
+            android/app/build/test-results/testDebugUnitTest/*.xml
+            android/app/build/reports/tests/testDebugUnitTest/
+
+      - name: 保存 Debug APK
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: debug-apk-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  summary:
+    name: PR CI 汇总
+    needs: [content, web, android]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: 确认每组都执行成功
+        env:
+          CONTENT: ${{ needs.content.result }}
+          WEB: ${{ needs.web.result }}
+          ANDROID: ${{ needs.android.result }}
+        run: |
+          echo "文档与内容=$CONTENT Web=$WEB Android=$ANDROID"
+          [[ "$CONTENT" == success && "$WEB" == success && "$ANDROID" == success ]]
