@@ -287,14 +287,14 @@ export function compareAgainstBaselines({ contentVersion, liveContentVersion, ba
 // ---------------------------------------------------------------- 已发布作品「只增不改」的精确判据
 
 /**
- * 已发布作品里**允许被改动**的字段（逐首逐字段登记，必须写清去哪里的决定与理由）。
+ * 已发布作品的排序调整逐首逐字段登记。指定基线的文档路径迁移由 moveSourceReferences 单独核对。
  *
  * 为什么要这张表而不是「正文不许变」一句口号：`same-app-content-delta` 门比的是**整首诗的 JSON**。
  * 排序键也是诗对象的一部分，于是「按用户决定调整组内次序」这种**已批准**的改动会被同一道门判红。
  * 反过来，如果为了过门把整首诗的比较放松成「只比正文」，那正文之外的字段（`source`、`detail`、
  * `notes`、`id`……）就没人看了 —— 那才是真的放松门。
  *
- * 所以这里走**第三条路**：改动必须**逐首逐字段登记**，而且只接受**排序键**这一个形状
+ * 先按基线推导来源记录的预期路径，再核对剩余差异。此表只接受排序键
  * （`orderInSource`、`tags[]` 只允许 `orderInTag` 变、标签 id 与数量一律不许变）。
  * 任何没登记的改动、任何登记了却不止排序键的改动、以及**登记了但这次并没变**（声明过期）都会红。
  *
@@ -369,43 +369,92 @@ export function orderingOnlyChange(before, after, allowedFields) {
   return { ok: true, changedFields: changed };
 }
 
+// 本次 Item 迁移只与这一版线上快照比较。下一次发布后旧路径不再是例外。
+const ITEM_MIGRATION_VERSION = '2026.10.23.4';
+const ITEM_MIGRATION_TAG = `v0.1.4+content-${ITEM_MIGRATION_VERSION}`;
+const SOURCE_RECORDS = [
+  'gushi-shijiu-shou', 'wangyue-intake', 'dream-li-bai-intake',
+  'li-he-gao-xuan-guo-intake', 'liu-guo-tang-duo-ling-intake', 'mao-four-poems-intake',
+];
+
+// 从旧快照推导每首诗唯一允许的新值。保留原文件名、周围文字及所有其他字段。
+function moveSourceReferences(poem) {
+  const expected = { ...poem };
+  for (const field of ['source', 'detail']) {
+    if (typeof poem[field] !== 'string') continue;
+    for (const name of field === 'source' ? SOURCE_RECORDS : ['modern-readings']) {
+      expected[field] = expected[field].replace(
+        `docs/sources/${name}.md`, `items/content-and-sources/sources/${name}.md`,
+      );
+    }
+  }
+  return expected;
+}
+
 /**
  * 已发布作品 vs 本次产物的差异分类（`same-app-content-delta` 门的纯逻辑）。
  *
- * 返回四类，全部都要在回执里说出来：
+ * 来源路径迁移与排序键登记分别核对、分别报告。
  *  - `missing`：本次**删掉了**已发布作品（红）；
- *  - `textModified`：改了字句/其它字段，且不属于已登记的排序键改动（红）；
+ *  - `textModified`：字句或其它字段不符合预期（红）；
+ *  - `migrated`：指定基线的来源记录路径替换；
  *  - `reordered`：**已登记**且**只**改了排序键（绿，但逐条打印）；
  *  - `stale`：登记了却这次没变（红：声明过期会让这张表慢慢变成一张谎话）。
  *
- * @param {{before: any, after: any, edits?: readonly {id: string, fields: string[], reason: string}[]}} opts
+ * @param {{before: any, after: any, baselineTag?: string, edits?: readonly {id: string, fields: string[], reason: string}[]}} opts
  */
-export function diffPublishedPoems({ before, after, edits = PUBLISHED_POEM_FIELD_EDITS }) {
+export function diffPublishedPoems({ before, after, baselineTag, edits = PUBLISHED_POEM_FIELD_EDITS }) {
+  const migrate = baselineTag === ITEM_MIGRATION_TAG && before?.contentVersion === ITEM_MIGRATION_VERSION;
   const afterById = new Map((after?.poems ?? []).map((p) => [p.id, p]));
   const beforeById = new Map((before?.poems ?? []).map((p) => [p.id, p]));
   const declared = new Map((edits ?? []).map((e) => [e.id, e]));
   const missing = [];
   const textModified = [];
   const reordered = [];
-  for (const [id, bp] of beforeById) {
+  const migrated = [];
+  const stale = [];
+  for (const [id, original] of beforeById) {
     const np = afterById.get(id);
     if (!np) { missing.push(id); continue; }
-    if (JSON.stringify(np) === JSON.stringify(bp)) continue;
+    const bp = migrate ? moveSourceReferences(original) : original;
     const decl = declared.get(id);
-    if (!decl) {
-      textModified.push({ id, because: `字段 ${changedFieldNames(bp, np).join('、')} 变了，而这首没有登记任何排序键改动` });
-      continue;
+    if (JSON.stringify(np) === JSON.stringify(bp)) {
+      if (decl) stale.push(id);
+    } else {
+      if (!decl) {
+        textModified.push({ id, because: `字段 ${changedFieldNames(bp, np).join('、')} 与预期不符，没有登记排序调整` });
+        continue;
+      }
+      const r = orderingOnlyChange(bp, np, decl.fields);
+      if (!r.ok) { textModified.push({ id, because: r.because }); continue; }
+      reordered.push({ id, fields: r.changedFields, reason: decl.reason });
     }
-    const r = orderingOnlyChange(bp, np, decl.fields);
-    if (!r.ok) { textModified.push({ id, because: r.because }); continue; }
-    reordered.push({ id, fields: r.changedFields, reason: decl.reason });
+    if (migrate) {
+      const fields = changedFieldNames(original, bp);
+      if (fields.length) migrated.push({ id, fields });
+    }
   }
-  const stale = (edits ?? [])
-    .filter((e) => beforeById.has(e.id) && afterById.has(e.id)
-      && JSON.stringify(afterById.get(e.id)) === JSON.stringify(beforeById.get(e.id)))
-    .map((e) => e.id);
   const added = (after?.poems ?? []).filter((p) => !beforeById.has(p.id));
-  return { missing, textModified, reordered, stale, added };
+  return { missing, textModified, reordered, migrated, stale, added };
+}
+
+/** git diff --no-renames --name-status -z 保留删除与新增两侧，避免移动文件掩盖源码变动。 */
+export function classifyAndroidChanges(baselineTag, diff) {
+  const tests = [];
+  const unexpected = [];
+  let contentChanged = false;
+  let readmeRemoved = false;
+  const entries = diff.split('\0');
+  if (entries.length % 2 !== 1 || entries.at(-1) !== '') throw new Error('Android 文件差异缺少状态或路径');
+  for (let i = 0; i < entries.length - 1; i += 2) {
+    const status = entries[i];
+    const file = entries[i + 1];
+    if (file.startsWith('android/app/src/test/')) tests.push(file);
+    else if (file === 'android/app/src/main/assets/content/content.json' && status === 'M') contentChanged = true;
+    else if (baselineTag === ITEM_MIGRATION_TAG && file === 'android/README.md' && status === 'D') readmeRemoved = true;
+    else unexpected.push(file);
+  }
+  return { tests, unexpected, contentChanged, readmeRemoved };
 }
 
 /** 解析 `git diff --name-only` 的输出（去空行、统一 `/`）。 */

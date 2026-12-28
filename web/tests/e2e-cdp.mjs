@@ -1127,7 +1127,7 @@ async function main() {
   eq('地址栏用的是契约 id', await evaluate('location.hash'), ROUTES.poem(deepPoem.id));
   // ⚠ 旧断言「地址栏里没有把标题当路径（所以改标题不会让老链接失效）」的**前提已被取代**：
   // 用户 2026-10-16 已定 **C2（ID ＝ 相对内容根的完整相对路径、去 `.md`、`/`→`-`）** 并**接受旧 ASCII
-  // 链接失效**（见 `docs/status.md`）⇒ ID 就是由文件名（诗题）拼出来的，**必然包含**诗题。
+  // 链接失效**（见 `items/project-surface/history/status-2026-10-23.md`）⇒ ID 就是由文件名（诗题）拼出来的，**必然包含**诗题。
   // 改成断言「地址栏里是**整条契约 id**（含组目录前缀），不是裸诗题」—— 这才是现在还有牙的那半句。
   eq('地址栏里是整条契约 id（含组目录前缀），不是裸诗题',
     decodeURIComponent(await evaluate('location.hash')).slice('#/p/'.length), deepPoem.id);
@@ -1502,7 +1502,7 @@ async function main() {
   check('关于页不再有「一句话说明」与「诚实的限制」两行（未采纳；`q-9f9eca3d`）',
     !(await evaluate(`Boolean(document.querySelector('[data-test="about-tagline"]') || document.querySelector('[data-test="about-honest-limits"]'))`)));
   // ⚠ 2026-10-16：页脚诊断面板已从产品 UI 移除（用户实际预览时看到它并质问）⇒ 这条**反过来断言**：
-  //   那段长诚实说明**不许出现在任何产品页面**（措辞原文保留在 `web/README.md` §4.5）。
+  //   那段长诚实说明**不许出现在任何产品页面**（措辞原文保留在 `items/web/item.md` §4.5）。
   check('长诚实说明不再出现在产品 UI 里（页脚面板已移除；措辞只在 README §4.5）',
     !(await evaluate(`Boolean(document.querySelector('[data-test="honest-storage-note"]'))`))
       && !(await evaluate(`document.body.innerText.includes('离线副本不承诺永久保存')`)));
@@ -2405,7 +2405,7 @@ async function main() {
   const baselineEnv = readBaselineFromEnv();
   const baselineRequired = process.env.SUOFEI_REQUIRE_BASELINE === '1';
   if (!baselineEnv.ok) {
-    const msg = '旧基底没提供（' + baselineEnv.reason + '）⇒ 本节**没跑**：「format 2 → format 3」的过渡没验';
+    const msg = '旧基底没提供（' + baselineEnv.reason + '）⇒ 本节未跑，未验证已发布站点到本轮内容的更新';
     if (baselineRequired) check('本模式要求验「旧 → 新」更新链（旧基底必须提供）', false, msg);
     else console.log('SKIP  ' + msg);
   } else {
@@ -2459,34 +2459,23 @@ async function main() {
     const subseq = (sub, all) => { let i = 0; for (const x of all) if (x === sub[i]) i += 1; return i === sub.length; };
     check('旧成员次序在新 members 里保持为子序列（只增不改、不重排旧成员）',
       subseq(oldTang.members, newTangIds), dump({ oldMembers: oldTang.members, newMembers: newTangIds }));
-    // ⚠️ 2026-10-20（本批 28 首）**就地作废**的旧断言：「唐诗三百首」成员数**增**（2 → 3）。
-    //   那写的还是**相对 .19.3 之前**那次基线的增量；线上 .19.3 里这个标签已经是 3 首，
-    //   而本批新增的 5 首都在**近现代**（不带任何标签）⇒ 标签成员数**不变是预期结果**，不是「没刷新」。
-    //   本批真正的增量在**总首数**与**近现代组**，所以把「确有增量」的两条断言放在那两处，
-    //   标签这侧只保留恒成立的不变式：旧成员一个不丢、旧次序保持为子序列。
-    // ⚠️ 2026-10-23（本批 31 首）**再次就地改写**上面那两条：线上 .20.1 里「近现代」已经是 6 首，
-    //   本批新增的 3 首跨了三组（汉《垓下歌》20／唐《高轩过》4／宋《唐多令·芦叶满汀洲》1）⇒
-    //   增量在**总首数**、**组数（3 → 4、宋组首次出现）**，而「近现代」组与两个标签本批都没动
-    //   ⇒ 「近现代增」「标签成员增」在这个基线上都是**错的期望**（保持不变才是预期结果）。
-    check('总首数是**增**的（本批：28 首 → 31 首）',
+    // 2026-10-23 首次加入宋组。以该版为基线时，新增作品可以来自已有朝代。
+    // 按当前诗源核对每首的归组，同时保留新增作品、旧组次序和旧标签成员的限制。
+    check('相对已发布内容确有新增作品',
       baseDoc.poems.length > oldDoc.poems.length, dump({ old: oldDoc.poems.length, new: baseDoc.poems.length }));
     const oldDyn = oldDoc.dynasties ?? [];
     const newDyn = baseDoc.dynasties ?? [];
-    check('组数是**增**的（本批 3 组 → 4 组：宋组首次出现）',
-      newDyn.length > oldDyn.length, dump({ old: oldDyn, new: newDyn }));
-    check('「宋」组在旧基底里没有、在本轮产物里有（新组不是替换掉某个旧组）',
-      !oldDyn.includes('宋') && newDyn.includes('宋'), dump({ old: oldDyn, new: newDyn }));
-    check('旧组次序在新 dynasties 里保持为子序列（不删组、不乱序：汉 → 唐 → … → 近现代）',
+    const sourceFacts = readSourcePoemFacts();
+    eq('朝代组与本轮诗源一致', [...newDyn].sort(), [...new Set(sourceFacts.map((p) => p.dynasty))].sort());
+    const byDynasty = (poems) => newDyn.map((d) => poems.filter((p) => p.dynasty === d).map((p) => p.id).sort());
+    eq('各朝代的作品 ID 与本轮诗源一致', byDynasty(baseDoc.poems), byDynasty(sourceFacts));
+    check('旧组次序在新 dynasties 里保持为子序列（不删组、不乱序）',
       subseq(oldDyn, newDyn), dump({ old: oldDyn, new: newDyn }));
-    const oldModern = oldDoc.poems.filter((p) => p.dynasty === '近现代');
-    const newModern = baseDoc.poems.filter((p) => p.dynasty === '近现代');
-    check('「近现代」组本批没动（.20.1 已是 6 首 ⇒ 相等才是预期，不是「没刷新」）',
-      newModern.length === oldModern.length, dump({ old: oldModern.length, new: newModern.length }));
-    check('「唐诗三百首」成员数**不减**（本批新增都不带标签 ⇒ 不变是预期的）',
+    check('「唐诗三百首」成员数不减',
       newTangIds.length >= oldTang.members.length,
       dump({ old: oldTang.members.length, new: newTangIds.length }));
-    console.log(`  「唐诗三百首」成员：已发布 ${oldTang.members.length} → 本轮 ${newTangIds.length}（本批新增均无标签）`);
-    console.log(`  总首数：已发布 ${oldDoc.poems.length} → 本轮 ${baseDoc.poems.length}；组数 ${oldDyn.length} → ${newDyn.length}；近现代 ${oldModern.length} → ${newModern.length}`);
+    console.log(`  「唐诗三百首」成员：已发布 ${oldTang.members.length} → 本轮 ${newTangIds.length}`);
+    console.log(`  总首数：已发布 ${oldDoc.poems.length} → 本轮 ${baseDoc.poems.length}；组数 ${oldDyn.length} → ${newDyn.length}`);
     check('新内容每首都带 tags 数组（format 3 的必填键）',
       baseDoc.poems.every((p) => Array.isArray(p.tags)), dump(Object.keys(baseDoc.poems[0])));
     // 新内容的标签身份：唯一来源是本轮产物（客户端一律照产物顺序、不重排）。
@@ -2516,7 +2505,7 @@ async function main() {
     eq('「唐诗三百首」的成员 == 源文声明按 orderInTag 升序（产物 == 源）',
       tang300.members, sourceMembersOf('唐诗三百首'));
     // 本次实况层（真实数据，不是夹具；诗目增删时改的就是这里）：
-    eq('本次实况：「唐诗三百首」就是望岳 → 梦李白其一 → 梦李白其二（次序依据见 docs/sources/wangyue-intake.md §4）',
+    eq('本次实况：「唐诗三百首」就是望岳 → 梦李白其一 → 梦李白其二（次序依据见 items/content-and-sources/sources/wangyue-intake.md §4）',
       tang300.members.map((id) => baseDoc.poems.find((p) => p.id === id)?.title),
       ['望岳', '梦李白二首·其一', '梦李白二首·其二']);
     eq('本次实况：三首的 orderInTag 是 1、2、3（members 次序的唯一依据）',

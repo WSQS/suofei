@@ -18,6 +18,7 @@ import path from 'node:path';
 
 import * as A from '../release/lib/artifacts.mjs';
 import {
+  classifyAndroidChanges,
   classifyWebChanges,
   checkSwCacheNameShape,
   compareAgainstBaselines,
@@ -393,6 +394,72 @@ test('空表下，已发布作品只改排序键也照旧红（空表不是泛 a
   const d = diffPublishedPoems({ before: { poems: [before] }, after: { poems: [after] } });
   assert.deepEqual(d.textModified.map((x) => x.id), [before.id]);
   assert.deepEqual(d.reordered, []);
+});
+
+const migrationTag = 'v0.1.4+content-2026.10.23.4';
+const previous = poem({
+  source: '底本见 docs/sources/dream-li-bai-intake.md。',
+  detail: '参见 docs/sources/modern-readings.md。',
+});
+const moved = poem({
+  source: '底本见 items/content-and-sources/sources/dream-li-bai-intake.md。',
+  detail: '参见 items/content-and-sources/sources/modern-readings.md。',
+});
+const migration = {
+  baselineTag: migrationTag,
+  before: { contentVersion: '2026.10.23.4', poems: [previous] },
+  after: { poems: [moved] },
+};
+
+test('指定基线逐首替换来源记录路径，迁移本身不算新增', () => {
+  const d = diffPublishedPoems(migration);
+  assert.deepEqual(d.migrated, [{ id: previous.id, fields: ['source', 'detail'] }]);
+  assert.deepEqual(d.textModified, []);
+  assert.deepEqual(d.added, []);
+  for (const opts of [
+    { baselineTag: undefined }, { baselineTag: 'v0.1.5+content-2026.10.23.4' },
+    { before: { ...migration.before, contentVersion: '2026.10.23.3' } },
+  ]) {
+    assert.equal(diffPublishedPoems({ ...migration, ...opts }).textModified.length, 1);
+  }
+});
+
+test('漏改路径、换记录、夹带字句或排序改动都拒绝，登记的排序另行核对', () => {
+  const edits = [{ id: moved.id, fields: ['orderInSource'], reason: '测试排序' }];
+  for (const change of [
+    previous, { detail: previous.detail }, { source: moved.source.replace('dream-li-bai', 'wangyue') },
+    { source: moved.source + '。' }, { detail: null }, { stanzas: [['改']] }, { notes: '改' },
+  ]) {
+    const d = diffPublishedPoems({ ...migration, edits, after: { poems: [{ ...moved, orderInSource: 2, ...change }] } });
+    assert.equal(d.textModified.length, 1);
+    assert.deepEqual(d.migrated, []);
+  }
+  const after = { poems: [{ ...moved, orderInSource: 2 }, poem({ id: '新增' })] };
+  assert.equal(diffPublishedPoems({ ...migration, after }).textModified.length, 1);
+  assert.deepEqual(diffPublishedPoems({ ...migration, edits }).stale, [previous.id]);
+  const d = diffPublishedPoems({ ...migration, edits, after });
+  assert.equal(d.reordered.length, 1);
+  assert.equal(d.migrated.length, 1);
+  assert.deepEqual(d.added.map(p => p.id), ['新增']);
+});
+
+test('Android 仅在指定基线允许删除旧 README，不能用重命名隐藏应用文件', () => {
+  const asset = 'android/app/src/main/assets/content/content.json';
+  const legacy = 'android/README.md';
+  const testFile = 'android/app/src/test/java/Test.kt';
+  const src = 'android/app/src/main/java/Code.kt';
+  const diff = `M\0${asset}\0D\0${legacy}\0M\0${testFile}\0`;
+  assert.deepEqual(classifyAndroidChanges(migrationTag, diff), {
+    tests: [testFile], unexpected: [], contentChanged: true, readmeRemoved: true,
+  });
+  assert.deepEqual(classifyAndroidChanges('v0.1.4+content-2026.12.28.1', diff).unexpected, [legacy]);
+  for (const status of ['M', 'A', 'T']) {
+    assert.deepEqual(classifyAndroidChanges(migrationTag, `${status}\0${legacy}\0`).unexpected, [legacy]);
+  }
+  const invalid = classifyAndroidChanges(migrationTag, `D\0${src}\0A\0${testFile}\0D\0${asset}\0`);
+  assert.deepEqual(invalid.unexpected, [src, asset]);
+  assert.equal(invalid.contentChanged, false);
+  assert.throws(() => classifyAndroidChanges(migrationTag, `D\0${legacy}`));
 });
 
 test('changedFieldNames：浅比较、按 JSON 串比（数字/字符串/null 都算不同）', () => {
