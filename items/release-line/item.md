@@ -33,7 +33,7 @@
 - Git tag 使用 `v<应用版本>+content-<YYYY.MM.DD.N>`。应用版本参考语义化版本，修复通常递增末位，新增功能递增中间位。应用升版时 Android `versionCode` 递增，同版本刷新时保持不变。
 - 录入阶段显式指定的日期版本与正式发布共用递增序号。默认本地编译生成的 `0.0.0-dev+…` 仅供开发和测试。`formatVersion` 表示数据格式，发布时另核对 `minAppVersionCode` 是否对应能读取该格式的最低 Android 版本码。
 - 每个内容 PR 都随诗源同步清单和 [Android 内置 JSON](../../android/app/src/main/assets/content/content.json)，保证主分支构建后首次离线可读。构建时自动生成内置内容是后续方向。
-- 同版本刷新沿用[改动限制](same-app-content-refresh.md)。须有新增作品，应用源码须通过基线检查。已发布作品的排序调整逐首逐字段登记。下述来源路径迁移仅适用于指定基线。其他删改逐次评估。两种发布都重建完整站点、更新清单、内容快照与正式签名 APK。
+- 两种模式都保留已发布作品，按[改动限制](same-app-content-refresh.md)逐首核对。排序调整逐首逐字段登记。下述来源路径迁移仅适用于指定基线。其他删改逐次评估。同版本刷新须有新增作品，Android 应用源码保持不变，Web 资源只替换两处内容修订号。两种发布都重建完整站点、更新清单、内容快照与正式签名 APK。
 
 ### 两种模式的发布检查
 
@@ -87,7 +87,7 @@ GitHub Release 与 Actions 保存发布说明、产物和运行记录。正常�
 
 ## 发布检查与记录的限制
 
-- **发布检查待修**。[`app-version-agree`](../../release/check-ready.mjs) 提前返回。只改 `sw.js` 的内容修订号时，两项静态检查都会放行。构建读回与 Web 端到端测试另有校验。后续应修复并补不一致用例，见[检查范围](same-app-content-refresh.md)。
+- **旧站核验**。两种模式都依赖线上站点和对应的 Git tag。旧站无法读取、资源与 tag 不符或两条更新通道内容不一致时，[就绪检查](../../release/check-ready.mjs)会阻止发布。当前验证范围是两个版本都使用格式 v3。`sw.js` 修订号单独出错的漏检已修复，见[回归测试](../../tests/published-baseline.test.mjs)。
 - **发布记录的限制**。Pages 仅保留当前部署的内容快照。`2026.10.20.1` 的 Release 正文曾误用模板，核对内容请看[交付记录](history/local-stage-delivery.md) §0f。`2026.10.23.4` 正文已更正，后续模板支持逐版说明。
 
 ## 尚未决定
