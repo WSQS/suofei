@@ -2,7 +2,9 @@
 
 ## 现行格式
 
-按[内容契约](../../docs/design/content-contract.md)和[录入指南](../../docs/content-intake.md)维护。每首诗一份 Markdown，可分多级目录。路径生成 ID，固定节生成 `detail` 与 `notes`。v2 移除 `variants` 等旧字段，v3 在每首十个字段基础上增加 `tags`，并在顶层汇总标签。`orderInSource` 在新诗源中必填，同一朝代内唯一。
+按[内容契约](content-contract.md)和[录入指南](../content-and-sources/intake.md)维护。每首诗一份 Markdown，可分多级目录。路径生成 ID，固定节生成 `detail` 与 `notes`。v2 移除 `variants` 等旧字段，v3 在每首十个字段基础上增加 `tags`，并在顶层汇总标签。`orderInSource` 在新诗源中必填，同一朝代内唯一。
+
+[测试夹具说明](fixtures.md)列出合法输入和错误用例。[旧版迁移记录](history/migration.md)保留最初 19 首的转换依据。
 
 ## 历史记录 · v1 到 v2 的设计与迁移
 
@@ -10,8 +12,8 @@
 
 用户 2026-10-15 提出：**「详情可以是 md 正文当中的一部分」** —— 把 `variants` 相关内容从 front matter 移进**正文里的一个详情节**（`## 详情`，内含 底本与来源／异文／分段）。并定：「同书不同本／分段依据**进**详情页，但只是放在一个**字段**当中」。
 
-现状快照与实测（真实 md 原文、字段出现次数、语法子集、来源信息住哪儿、七点观察、字段冗余实测、草案样例、调度侧四条技术判断）：**`docs/reviews/h1-content-format.md`**（含第九节「产物字段审核」）。
-草案样例：`docs/reviews/samples/`（**未动 `content/` 任何真数据**）。
+现状快照与实测（真实 md 原文、字段出现次数、语法子集、来源信息住哪儿、七点观察、字段冗余实测、草案样例、调度侧四条技术判断）：**`items/content-format/history/h1-content-format.md`**（含第九节「产物字段审核」）。
+[首批接口说明](history/brief-1-contract-interfaces.md)记录了最初的字段选择。[草案样例](history/samples/README.md)用于比较单篇和集合两种写法，未写入诗源。
 
 ## 早期 19 首的字段快照
 
@@ -112,7 +114,7 @@
 
 用户最新指示：**Markdown 与数据组织也先让负责人提供几个候选**。已通过会话工具交接，不等待目录原型完结，也不再要求用户先抽象选择文本/结构化。
 
-候选放 `items/content-format/prototypes/`，需成对展示**完整源 Markdown（及必要的集合/辅助文件）与对应 JSON 字段样例**，明确原文、笔记、详情的边界、无笔记/无详情的写法、编辑与解析成本及兼容影响。有笔记只用明确标记的测试fixture，不冒充用户笔记。现有 `docs/reviews/samples/` 只是输入草案，不是已采纳规格。
+候选放 `items/content-format/prototypes/`，需成对展示**完整源 Markdown（及必要的集合/辅助文件）与对应 JSON 字段样例**，明确原文、笔记、详情的边界、无笔记/无详情的写法、编辑与解析成本及兼容影响。有笔记只用明确标记的测试fixture，不冒充用户笔记。现有 `items/content-format/history/samples/` 只是输入草案，不是已采纳规格。
 
 ### A 路线整合稿当时的待办（后续已实施）
 

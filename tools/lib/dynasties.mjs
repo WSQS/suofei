@@ -1,6 +1,6 @@
 // 契约线 C：朝代分组注册表。
 //
-// 契约（docs/design/content-contract.md 第 1 节）要求诗文件写一个中文 `dynasty`。
+// 契约（items/content-format/content-contract.md 第 1 节）要求诗文件写一个中文 `dynasty`。
 // 本表是**唯一权威**：它决定组序（order）与可用组名。
 //
 // 规则（与契约同一份说法）：

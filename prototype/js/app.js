@@ -89,7 +89,7 @@
       return pinyin.compare(a.label, b.label);
     });
     groups.forEach(function (g) {
-      // 契约：编译产物已按组内规则排好序，客户端不得重排（见 docs/interface-decisions.md IF-15/IF-16）。
+      // 契约：编译产物已按组内规则排好序，客户端不得重排（见 items/project-surface/interface-decisions.md IF-15/IF-16）。
       // 判定依据＝整数 orderInSource（产物只发布这一个次序字段；两个拼音名次键只在编译期内部用）。
       // 只有产物一首带 orderInSource 的都没有（老产物 / 手写 JSON）时，才退回本地排序兜底。
       var hasOrderInfo = g.poems.some(function (p) {

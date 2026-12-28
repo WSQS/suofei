@@ -8,7 +8,7 @@
 /* 令牌快照（内嵌副本，不是新权威）
  *   来源：prototype/css/theme-tech.css（**只读**，本会话未改）
  *   仓库提交：a8b56f5（git rev-parse --short HEAD；该文件在此提交上无未提交改动）
- *   权威仍是 docs/design/visual-tokens.md（§2 颜色 / §3 排版 / §4 间距形状 / §4.1 结构记号）。
+ *   权威仍是 items/app-ui/visual-tokens.md（§2 颜色 / §3 排版 / §4 间距形状 / §4.1 结构记号）。
  *   这里只是为「单文件自包含」复制的一份快照，值逐字照抄、未做微调；**只列本页实际用到的令牌**。
  */
 /* == TOKEN-SNAPSHOT-BEGIN == */
@@ -44,7 +44,7 @@
 }
 /* == TOKEN-SNAPSHOT-END == */
 
-/* 已定值 / 草案值 / 写回值（**都不在** docs/design/visual-tokens.md 里 —— 规范没有这些条目）
+/* 已定值 / 草案值 / 写回值（**都不在** items/app-ui/visual-tokens.md 里 —— 规范没有这些条目）
  *   [已定]   用户已定的表达值（本页照做，不重新提问）
  *   [草案]   上一轮沿用下来的数（本页**不是**在测它们；列在这里只为「用了就声明」）
  *   [写回]   页面脚本量完后写回的运行时值
@@ -205,7 +205,7 @@ html[data-shot="1"] [data-shotframe] .capnote { display: none; }
     视觉＝静默终端令牌（<code>prototype/css/theme-tech.css</code> <b>只读</b>）；字号／行高／字距<b>不随宽度变</b>。</p>
 
   <p class="pwarn">⚠ <b>夹具标注（重要）</b>：看到<b>黄框 ＋「夹具 · 不是真实数据」小标</b>，那段文字就是<b>夹具</b>（构造出来的、只为把断点落在指定位置），
-    <b>不是真实数据、不是内容、不代表真实诗句</b>。真实原文只来自 <code>content/poems/gushi-shijiu-shou-01.md</code>（<b>只读、逐字未改</b>），
+    <b>不是真实数据、不是内容、不代表真实诗句</b>。真实原文只来自 <code>content/poems/古诗十九首/行行重行行.md</code>（<b>只读、逐字未改</b>），
     本页没有改它一个字，也<b>没有</b>动它的分段（<code>stanzas</code>）—— 断行在本页里<b>只是视觉折行</b>。
     ⚠ 所有「窄／量测」容器的宽度是<b>在本机用一把量宽台实测出来的</b>（等于 N 个汉字的推进宽 ＋ 0.05px），<b>不是</b>把 <code>N × 17.766</code> 当成定值；量出来的数写在每块上。</p>
 
@@ -629,7 +629,7 @@ html[data-shot="1"] [data-shotframe] .capnote { display: none; }
         : '<b>真超宽才拆</b>') +
       '；行盒 ' + boxes + '；每行中心与内容列中心最大差 <b>' + r2(dev) + 'px</b><br>' +
       '题名→身份行 <b>' + titleGap + 'px</b>（0.7rem）；身份行→原文 <b>' + bodyGap + 'px</b>（2.1rem）',
-      '（本块没有夹具：题名与 8 行都是 <code>content/poems/gushi-shijiu-shou-01.md</code> 的原文，**逐字未改**；' +
+      '（本块没有夹具：题名与 8 行都是 <code>content/poems/古诗十九首/行行重行行.md</code> 的原文，**逐字未改**；' +
       '自检把 S0 的 8 行与源文件逐字比对。规则 5 的「两个视觉行都继承居中」在这里是 |dCol| ≤ ' + r2(dev) + 'px。）',
       { kind: 'real', v: V, cw: r2(CW), avail: r2(AVAIL), wrapped: wrapped,
         boxes: boxes, maxLine: r2(maxLine), lineDev: r2(dev), titleGap: titleGap, bodyGap: bodyGap,

@@ -6,7 +6,7 @@
 
 ## 已采用的列宽
 
-目录和诗页使用下文 P2 公式，关于与详情沿用同一列宽。参见[视觉规范](../../docs/design/visual-tokens.md)、[Web 关于和详情页实测](../../docs/design/width-audit.md)。
+目录和诗页使用下文 P2 公式，关于与详情沿用同一列宽。参见[视觉规范](../app-ui/visual-tokens.md)、[Web 关于和详情页实测](width-audit.md)。
 
 ## 早期讨论背景
 
@@ -38,10 +38,10 @@
 ## 最初讨论的问题与后续选择
 
 - 全部：最大内容宽度？两侧留白？**正文行长上限**（长行伤阅读）？平板/桌面上是否居中？横屏如何处理？窄屏（360）如何换行/挤不挤？
-- [目录](../ui-hub/item.md)和[诗页](../ui-poem/item.md)水平关系均已选定。已采用的公式没有额外的宽屏像素上限。后续 Web 核对见[宽度审计](../../docs/design/width-audit.md)。
+- [目录](../ui-hub/item.md)和[诗页](../ui-poem/item.md)水平关系均已选定。已采用的公式没有额外的宽屏像素上限。后续 Web 核对见[宽度审计](width-audit.md)。
 
 ## 相关材料
 
-- 已选口径合并材料：`items/app-ui/history/round-2026-10-16-width-pct/`，含HTML、说明、脚本与320/360/390/412/430/834/1180/740×360截图；完整位置查 `docs/status.md` 归档轮次索引。
+- 已选口径合并材料：`items/app-ui/history/round-2026-10-16-width-pct/`，含HTML、说明、脚本与320/360/390/412/430/834/1180/740×360截图；完整位置查 `items/project-surface/history/status-2026-10-23.md` 归档轮次索引。
 
 ⚠ **理解与采纳锚由对话侧维护**（本文件由调度侧建骨架）。

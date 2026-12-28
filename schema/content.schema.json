@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://poetrycollection.invalid/schema/content.schema.json",
   "title": "PoetryCollection 内容产物 dist/content.json",
-  "description": "契约 docs/design/content-contract.md 第 2 节的机器可校验形式。sopho 契约线 C 维护：结构随 formatVersion=3 冻结；结构不兼容变更时新开格式版本并同步两端。",
+  "description": "契约 items/content-format/content-contract.md 第 2 节的机器可校验形式。sopho 契约线 C 维护：结构随 formatVersion=3 冻结；结构不兼容变更时新开格式版本并同步两端。",
   "type": "object",
   "additionalProperties": false,
   "required": ["formatVersion", "contentVersion", "generatedAt", "dynasties", "tags", "poems"],

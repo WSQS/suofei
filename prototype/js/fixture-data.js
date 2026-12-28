@@ -3,7 +3,7 @@
  *
  * 用途：在编译线（工作线 C）的 dist/content.json 尚不存在时，让原型能独立跑起来。
  * 取舍：
- *   - 结构（doc 内部字段）严格照 docs/design/content-contract.md 的 content.json 形状，
+ *   - 结构（doc 内部字段）严格照 items/content-format/content-contract.md 的 content.json 形状，
  *     以免原型界面长出一个和数据契约不一样的形状；
  *   - fixture / notice 是本文件**外层**的包装键，不进入 doc，不污染契约；
  *   - 文本只收广为人知的公共领域名篇，且每首 source 都写「待 A 线核对」；

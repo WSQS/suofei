@@ -8,11 +8,11 @@
 
 ## ⚠ 它没有表达什么
 
-- **厂商遮罩**（squircle／圆角方）与 **`<monochrome>` 主题图标**的实际观感：只验过 AOSP 圆遮罩（证据 `docs/reviews/ui-review/materials-android/f-icon-launcher.png`）。
+- **厂商遮罩**（squircle／圆角方）与 **`<monochrome>` 主题图标**的实际观感：只验过 AOSP 圆遮罩（[启动器截图](../../app-ui/history/ui-review/materials-android/f-icon-launcher.png)）。
 - **32/16px 下的可辨认度**：N1 在该尺寸糊成一团——这正是另做 M1 的原因（证据在同一张总览的最后两列）。
 - 一处如实记录的偏差：accent 角标超出原型自述的「中心直径 66 圆」**0.75%**（仍在系统保证可见区内，余量 2.188）。**未处置**，见 `../item.md` 的开放区域。
 
 ## 相邻材料
 
 - 被否的方向与其预览（第一轮 a/b/c/d、第三轮 `final-*`、第四轮 A/C/N2–N5、未选中的字体候选）：`../history/`。
-- 视觉风格与令牌：`items/app-ui/prototypes/q-visual-direction.md`、`docs/design/visual-tokens.md`。
+- [视觉方向](../../app-ui/prototypes/q-visual-direction.md)与[视觉规范](../../app-ui/visual-tokens.md)。

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
- * ⚠ 本脚本是**当时的生成器**（已被取代的轮次）：它写出的预览与矢量已移到 `items/app-icon/history/`。
- *   已采纳的那一份是 `r4-N1-*`（由 build4.mjs 生成），**留在原地**。重跑本脚本会把被否的文件写回 out/，那只是重新生成，不代表它们复活。
 /**
+ * 第一轮预览与矢量已归档到 items/app-icon/history/。重跑会在 out/ 和 svg/ 重新生成候选。
+ * 最终采用的 r4-N1-* 由 build4.mjs 生成。
  * 应用图标原型（第一轮）——构建器
  *
  * 为什么要有这个脚本：图标不是画一张 PNG 就完事，它必须在 **三种遮罩 × 多种尺寸** 下都成立，
- * 而且要能和「静默终端」的令牌逐项对上（颜色全部取自 docs/design/visual-tokens.md，不新造值）。
+ * 而且要能和「静默终端」的令牌逐项对上（颜色全部取自 items/app-ui/visual-tokens.md，不新造值）。
  * 所以这里把「方向」写成 SVG 源（前景层/背景层/单色层），再用无头 Chromium 出预览图：
  * 人看图，机看 SVG——以后要转 Android 的 vector drawable 也是从这些 SVG 出发。
  *
@@ -23,7 +23,7 @@ const DIR = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]
 const SVG_DIR = path.join(DIR, 'svg');
 const OUT_DIR = path.join(DIR, 'out');
 
-// ---- 令牌（全部逐字取自 docs/design/visual-tokens.md，不得自造） -------------
+// ---- 令牌（全部逐字取自 items/app-ui/visual-tokens.md，不得自造） -------------
 const T = {
   bg: '#0e1315',
   surface: '#141b1e',
@@ -164,7 +164,7 @@ const sheet = `<!doctype html><html lang="zh"><head><meta charset="utf-8"><style
   .gridwrap{display:flex;align-items:center}
 </style></head><body>
   <h1>索斐 · 应用图标原型（第一轮）</h1>
-  <p class="sub">颜色全部取自 <code>docs/design/visual-tokens.md</code>（未自造值）；画布 108×108，前景内容全部控制在<b>中心直径 66 的圆</b>内（比系统保证可见的内接 72 方更保守）；无阴影、无发光、无渐变。
+  <p class="sub">颜色全部取自 <code>items/app-ui/visual-tokens.md</code>（未自造值）；画布 108×108，前景内容全部控制在<b>中心直径 66 的圆</b>内（比系统保证可见的内接 72 方更保守）；无阴影、无发光、无渐变。
   遮罩是<b>近似</b>（真实遮罩随厂商/系统版本不同）。最后两列是「小尺寸是否还认得出来」的压力测试。</p>
   <table>
     <tr><th class="rowname"></th><th>192px<br>圆形</th><th>192px<br>squircle</th><th>192px<br>圆角方 22%</th><th>48px<br>圆形</th><th>48px<br>squircle</th><th>96px<br>单色层<br>(Android 13 主题图标)</th></tr>

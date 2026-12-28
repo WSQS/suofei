@@ -24,7 +24,7 @@ from fontTools.pens.boundsPen import BoundsPen
 
 # LEGAL：只用于 OFL 等可自由使用、允许嵌入/派生的字体。
 # 专有字体（微软雅黑、等线、楷体、华文系）**不要**走这条路——那近似复制字形软件，
-# 我们给它们的既定口径是「出位图 mipmap」（见 prototype/icons/README.md）。
+# 我们给它们的既定口径是「出位图 mipmap」（见 items/app-icon/icon-design.md）。
 
 def main() -> int:
     if len(sys.argv) not in (6, 7):

@@ -98,7 +98,7 @@ async function main() {
     }
   } catch { /* 基座本来就不是合法 JSON（变体故意造成）⇒ 不做转换，留给下面的报错 */ }
   // ⚠ 这里**没有**「把 v1 升成 v2」的过渡适配：过渡件 `scripts/lib/upgrade-content.mjs` 已按
-  // `docs/design/implementation-plan.md` §4b 删除。客户端只认 `formatVersion: 3`，v1/v2 会被**如实拒绝**
+  // `items/first-version/history/implementation-plan.md` §4b 删除。客户端只认 `formatVersion: 3`，v1/v2 会被**如实拒绝**
   // （`SUPPORTED_FORMAT_VERSION`）。
   if (variantName && !FIXTURE_VARIANTS[variantName]) {
     let variants;

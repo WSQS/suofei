@@ -5,7 +5,7 @@
 // 所以本文件把候选实现摆出来、谁都不当默认，流水线在没有显式输入时**直接失败**，
 // 不偷偷选一个来源（偷偷选就等于替用户拍板）。
 //
-// 候选（代价见 docs/design/release-pipeline.md §3）：
+// 候选（代价见 items/release-line/release-pipeline.md §3）：
 //   A. explicit     人工传 --content-version（最笨、最可控、最容易忘）
 //   B. tag          tag 名里写版本（人工拍板 + 可追溯，CI 触发天然可用）
 //   C. date         日期 + 当日递增（自动，但依赖「当天已有版本」的可见性）

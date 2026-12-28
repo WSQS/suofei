@@ -10,7 +10,7 @@
 
 用户 `q-9e640108` 明确选择详情地址 **`#/p/<诗 id>/detail`**。`0.1.1` 尚无此页，后续版本已采用该地址。
 
-源侧方向由用户选A：每首MD自足，详情放正文，编译后保留为Markdown文本，不重新提取成考据结构字段。每首字段清单（含独立 `source` 和文本 `detail`）、固定分界、缺失 `notes/detail` 用null已由用户确认。支持的 [Markdown 子集](../../schema/markdown-subset.json)与异常节规则见[内容契约](../../docs/design/content-contract.md)。
+源侧方向由用户选A：每首MD自足，详情放正文，编译后保留为Markdown文本，不重新提取成考据结构字段。每首字段清单（含独立 `source` 和文本 `detail`）、固定分界、缺失 `notes/detail` 用null已由用户确认。支持的 [Markdown 子集](../../schema/markdown-subset.json)与异常节规则见[内容契约](../content-format/content-contract.md)。
 
 ## D0 选择与当时的装饰疑问
 
@@ -35,7 +35,7 @@
 ## 核验范围
 
 - D0组合与去线返修已收口；其余Markdown元素与正式两端渲染按内容规则核验，不重开已选信息集合/排布。宽屏正文行长的额外限制仅为后续提案，当前已选宽度公式不被自动改写，也不因此把整页已选组合改回待审。
-- 正式实现见 [Web](../../web/app/render.js) 和 [Android](../../android/app/src/main/java/dev/sopho/suofei/ui/Screens.kt)。原型验收与[发布验证](../../docs/status.md)分开记录。
+- 正式实现见 [Web](../../web/app/render.js) 和 [Android](../../android/app/src/main/java/dev/sopho/suofei/ui/Screens.kt)。原型验收与[发布验证](../release-line/item.md#当前可运行版本)分开记录。
 
 ## 相关材料
 

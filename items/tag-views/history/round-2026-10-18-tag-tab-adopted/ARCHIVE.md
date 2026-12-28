@@ -15,7 +15,7 @@
 ## 不是采纳的内容（不自动通过）
 
 - **Android 系统返回/手势**未实现未验；**跨刷新/重启**不记得视图与滚动；**同名不同标签**不区分；真机/WebView/iOS、触摸手感、安全区未验；**无障碍**只到基本 ARIA（键盘顺序、TalkBack、对比度未核）；宽度只出 320/430；长题名折行未表达；关于页不导航。
-- 当时只确认源文件的 `tags` 对象序列、中文 id 与 `orderInTag`。此后已经确定[数据格式](../../../tag-format/item.md)和[成员顺序](../../../../docs/design/content-contract.md)。
+- 当时只确认源文件的 `tags` 对象序列、中文 id 与 `orderInTag`。此后已经确定[数据格式](../../../tag-format/item.md)和[成员顺序](../../../content-format/content-contract.md)。
 
 ## 复用与复跑
 

@@ -2,7 +2,7 @@
 
 ## 已采用与实现的页面
 
-两端均已发布目录、诗、详情与关于四页。原型只证明当轮展示和确认的选择。实现与验收见[项目状态](../../docs/status.md)。
+两端均已发布目录、诗、详情与关于四页。原型只证明当轮展示和确认的选择。实现与验收见[已发布版本](../release-line/item.md#当前可运行版本)。
 
 | 页面 | 决定与记录 |
 |---|---|
@@ -11,11 +11,11 @@
 | [详情](../ui-detail/item.md) | 返回原诗，展示题名、来源与详情文本。小标题取消左侧竖线 |
 | [关于](../ui-about/item.md) | 应用名、版本组与仓库链接。Android 增加更新按钮和状态说明 |
 
-[宽度选择](../ui-responsive/item.md) · [视觉规范](../../docs/design/visual-tokens.md) · [内容格式](../content-format/item.md)
+[可运行阅读原型](reading-prototype.md) · [宽度选择](../ui-responsive/item.md) · [视觉规范](visual-tokens.md) · [内容格式](../content-format/item.md) · [历次页面截图](history/ui-review/)
 
 ## 历史记录 · 2026-10-15 至 16 日的原型讨论
 
-当时用户澄清只写了初版元素列表，不能把局部选择视为整套规格已定。下文的待选、授权和暂停发布仅针对当时的阶段。后续过程见[原型轮次与实施记录](../../docs/history/status-2026-10-23.md)。
+当时用户澄清只写了初版元素列表，不能把局部选择视为整套规格已定。下文的待选、授权和暂停发布仅针对当时的阶段。后续过程见[原型轮次与实施记录](../project-surface/history/status-2026-10-23.md)。
 
 - **目录对齐已选并归档**：`history/round-2026-10-15-hub-align/q-hub-align.html`，悬挂＋竖直居中；具体范围见 `../ui-hub/item.md`。
 - **诗页主次与入口已选并归档**：`history/round-2026-10-15-poem-expression/`，P1基线＋顶部返回左/详情右；具体范围见 `../ui-poem/item.md`。
@@ -24,7 +24,7 @@
 - **A路线首份整合稿已结束本轮使用并归档**：`../content-format/history/round-2026-10-15-a-route-draft/README.md`（归档提交 `4ecdd98`）。本轮已得到中文 `dynasty`、删除 `era`、保留 `genre/stanzas` 等局部选择；不再作为当前待审稿。**第二版字段稿已交付并完成本轮使用，归档于 `../content-format/history/round-2026-10-15-a-route-v2/`**（`90b7f53`）；用户已认可每首十字段清单，随后确认有序朝代列表、文件名生成ID、notes/detail可为null和固定分界。当时准备的内容规则稿后续由 [rules-v4](../content-format/history/round-2026-10-16-rules-v4/README.md) 收口。
 - 层级、水平、对齐、诗页表达、诗页对齐及两轮宽度材料均有专属历史目录，具体见索引；不将历史候选继续列作当前待选。
 - 当时关于页和详情页尚未独立表达，后续选择见上表。
-- 当时保留 `0.1.1`，暂停推进正式发布。后续版本见[交付记录](../../docs/local-stage-delivery.md)。
+- 当时保留 `0.1.1`，暂停推进正式发布。后续版本见[交付记录](../release-line/history/local-stage-delivery.md)。
 
 ## 后续原型推进授权
 
@@ -100,9 +100,9 @@
 
 ## 采纳基准与讨论材料
 
-- 既有视觉方向：静默终端；具体值见 `docs/design/visual-tokens.md`。风格选择不覆盖屏级内容和排布。
-- 局部选择记录：`docs/interface-decisions.md` IF-44～IF-48；这些条目需按本次阶段澄清解读，不得将其中「已定」外推为完整页面定稿。
-- 页面讨论记录：`docs/reviews/ui-review-checklist.md`。这是讨论记录及后续核对材料，不是已批准规格。
+- 既有视觉方向：静默终端；具体值见 `items/app-ui/visual-tokens.md`。风格选择不覆盖屏级内容和排布。
+- 局部选择记录：`items/project-surface/interface-decisions.md` IF-44～IF-48；这些条目需按本次阶段澄清解读，不得将其中「已定」外推为完整页面定稿。
+- 页面讨论记录：`items/app-ui/history/ui-review-checklist.md`。这是讨论记录及后续核对材料，不是已批准规格。
 - **完整页面设计的采纳版本：尚无。**
 
 ## 已有候选实现（不是发布就绪结论）

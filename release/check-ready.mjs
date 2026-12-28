@@ -30,7 +30,7 @@ import { LIVE_CHECK_IDS, findE2EDeployFiles, runAndroidUnitTests, runMarkdownCon
 import { downloadLiveContentFile, readLiveAppVersion } from './lib/live-version.mjs';
 import { decideReadiness } from './lib/readiness.mjs';
 import {
-  checkSwCacheNameShape, classifyWebChanges, compareAgainstBaselines, diffPublishedPoems, parseChangedPaths,
+  checkSwCacheNameShape, classifyAndroidChanges, classifyWebChanges, compareAgainstBaselines, diffPublishedPoems, parseChangedPaths,
   pickSameAppBaseline, readAppVersionConstant, readContentRevision,
 } from './lib/content-refresh.mjs';
 import { decideSigning } from './lib/apksigner.mjs';
@@ -48,9 +48,9 @@ const USAGE = `用法：node release/check-ready.mjs [选项]
                               versionCode == 同一个 app 版本的**旧发布 tag** 里的值（读 git tag，不写死数字）；
                             · 新增「**代码没被额外改**」：android/ 产品源码与那一个旧 tag 逐字节相同（只许
                               assets/content/content.json 变）；Web 只许修订盖章相关的文件变（其余产品文件冻住）；
-                            · 新增「内容相对线上真值与基线发布**严格递增**」＋「已发布作品逐字节未变」；
+                            · 新增「内容相对线上真值与基线发布**严格递增**」＋「已发布作品只允许登记的排序调整和指定基线的来源路径迁移」；
                             · 结论行写「same-app 内容刷新就绪」，不得混说成升版发布。
-                            门对照见 docs/design/same-app-content-refresh.md
+                            门对照见 items/release-line/same-app-content-refresh.md
   --json        末尾额外打印一份机器可读的结果
   -h, --help    显示本帮助
 `;
@@ -683,17 +683,12 @@ check('same-app-version-code-unchanged', '**正面断言 versionCode / versionNa
   return `versionCode ${base.versionCode} → ${code}（未变）、versionName ${base.versionName} → ${name}（未变）；基线来源 tag ${base.tag}`;
 }, ['manifest']);
 
-check('same-app-android-source-identical', '**APK 就是纯内容重打包**：android/ 与基线 tag 逐字节相同（只许 assets/content/content.json 变）', (c) => {
+check('same-app-android-source-identical', 'APK 只重打包内容，核对 Android 源码及文档迁移范围', (c) => {
   const base = c.sameAppBaseline;
   if (!base) skip('基线 tag 没就绪（上面已报）');
-  const ALLOWED = ['android/app/src/main/assets/content/content.json'];
-  // 范围：**进 APK 的源码**。android/app/src/test/** 是 JVM 单测，**不打包进 APK**，
-  // 它跟着内容变（按路径派生 id、查源文件）是这次内容线的正当改动 ⇒ 单列报告，不参与“纯重打包”判定。
-  const isTestSource = (x) => x.startsWith('android/app/src/test/');
-  const changed = parseChangedPaths(git(['diff', '--name-only', base.tag, '--', 'android/']) ?? '');
-  const testChanged = changed.filter(isTestSource);
-  const shippedChanged = changed.filter((x) => !isTestSource(x));
-  const unexpected = shippedChanged.filter((x) => !ALLOWED.includes(x));
+  const diff = git(['diff', '--no-renames', '--name-status', '-z', base.tag, '--', 'android/']);
+  if (diff === null) fail(`无法与 ${base.tag} 比对 Android 文件`);
+  const { tests, unexpected, contentChanged, readmeRemoved } = classifyAndroidChanges(base.tag, diff);
   if (unexpected.length) {
     fail(
       `android/ 下有 ${unexpected.length} 个文件与基线 tag ${base.tag} 不同 ⇒ 这不是“只重打包内容”，而是改了应用代码：\n`
@@ -701,19 +696,19 @@ check('same-app-android-source-identical', '**APK 就是纯内容重打包**：a
       + '\n   真改了代码就必须走升版发布（默认模式要求 APP_VERSION/versionCode 递增），不能用本模式。',
     );
   }
-  const untracked = (git(['status', '--porcelain', '--untracked-files=all', '--', 'android/']) ?? '')
-    .split('\n').filter((l) => l.startsWith('??'));
+  const status = git(['status', '--porcelain', '--untracked-files=all', '--', 'android/']);
+  if (status === null) fail('无法检查 Android 未跟踪文件');
+  const untracked = status.split('\n').filter((l) => l.startsWith('??'));
   if (untracked.length) {
     fail(`android/ 下有未跟踪文件（构建会带上它们，却不属于基线 tag）：\n${untracked.map((l) => `     ${l}`).join('\n')}`);
   }
-  const inContent = shippedChanged.includes(ALLOWED[0]);
-  if (!inContent) fail('android/ 的内置内容与基线 tag 相同 —— 那这次“内容刷新”没有进 APK');
-  const stat = git(['diff', '--stat', base.tag, '--', ALLOWED[0]]) ?? '';
-  return `相对 ${base.tag}：**进 APK 的源码**变化 ${shippedChanged.length} 个文件 = 仅 assets/content/content.json`
-    + `（其余 ${shippedChanged.length - 1} 个 0 改动）；未跟踪 0 个\n`
+  if (!contentChanged) fail('android/ 的内置内容与基线 tag 相同 —— 那这次“内容刷新”没有进 APK');
+  const stat = git(['diff', '--stat', base.tag, '--', 'android/app/src/main/assets/content/content.json']) ?? '';
+  return `相对 ${base.tag}：APK 输入仅 assets/content/content.json 改动，未跟踪 0 个\n`
+    + (readmeRemoved ? '     工程文档迁移：移除 android/README.md\n' : '')
     + `     ${stat.split('\n').filter(Boolean).slice(-1)[0] ?? ''}\n`
-    + (testChanged.length
-      ? `     JVM 单测源码变化 ${testChanged.length} 个（**不进 APK**，供审查）：${testChanged.map((x) => x.split('/').pop()).join('、')}`
+    + (tests.length
+      ? `     JVM 单测源码变化 ${tests.length} 个（**不进 APK**，供审查）：${tests.map((x) => x.split('/').pop()).join('、')}`
       : '     JVM 单测源码变化 0 个');
 }, ['manifest']);
 
@@ -743,7 +738,7 @@ check('same-app-web-source-scope', 'Web 端只改了**内容修订协议**相关
     + `冻结文件改动 0 个；非发布文件（tests/scripts/fixtures/README 等）变化 ${notShipped.length} 个不参与判定`;
 }, ['manifest']);
 
-check('same-app-content-delta', '内容相对**线上已发布那一份**：已发布作品逐字节未变，且确有新增；组名不删不乱序', (c) => {
+check('same-app-content-delta', '比对线上已发布作品、来源路径与排序登记，确有新增且组名不删不乱序', (c) => {
   const base = c.sameAppBaseline;
   if (!base) skip('基线 tag 没就绪（上面已报）');
   const workDir = path.join(c.outDir, '.work', 'baseline');
@@ -758,15 +753,13 @@ check('same-app-content-delta', '内容相对**线上已发布那一份**：已�
   }
   const before = JSON.parse(fs.readFileSync(dest, 'utf8'));
   const after = c.dist;
-  // 「已发布作品只增不改」的精确判据在 lib 里（纯函数、有单测）：
-  //  · 逐首逐字段比，**不由本门自己**放宽；
-  //  · 唯一的例外是 **已逐首逐字段登记、且形状只可能是排序键** 的改动（见 PUBLISHED_POEM_FIELD_EDITS，日期/决定/理由都写在表里）；
-  //  · 登记了却没变（声明过期）也红 —— 否则这张表会慢慢变成一句谎话。
-  const d = diffPublishedPoems({ before, after });
+  if (before.contentVersion !== base.contentVersion) fail(`线上快照内容版本与基线 ${base.tag} 不符`);
+  // 按真实基线逐首比较，迁移路径和已登记的排序调整分别报告。
+  const d = diffPublishedPoems({ before, after, baselineTag: base.tag });
   if (d.missing.length) fail(`本次**删掉了已发布作品**：${d.missing.join('、')}`);
   if (d.textModified.length) {
     fail(
-      `本次改动了**已发布作品的字句/其它字段**（已发布内容只增不改）：\n`
+      `已发布作品存在超出预期来源路径迁移和已登记排序调整的变化：\n`
       + d.textModified.map((x) => `     - ${x.id}：${x.because}`).join('\n')
       + '\n   真正的排序键调整必须在 release/lib/content-refresh.mjs 的 PUBLISHED_POEM_FIELD_EDITS 里逐首登记，'
       + '且只许 orderInSource / tags[].orderInTag 变。',
@@ -779,7 +772,7 @@ check('same-app-content-delta', '内容相对**线上已发布那一份**：已�
     );
   }
   const added = d.added;
-  if (added.length === 0) fail('本次相对已发布内容没有任何新增作品 —— 那这次“内容刷新”刷新了什么？');
+  if (added.length === 0) fail(`相对线上快照没有新增作品，来源路径迁移 ${d.migrated.length} 首。单独迁移不能作为同版本内容刷新发布。`);
   // 组名：基线里的组必须按同一次序仍然存在（不许删组、不许乱序）
   const seq = (sub, all) => {
     let i = 0;
@@ -791,7 +784,8 @@ check('same-app-content-delta', '内容相对**线上已发布那一份**：已�
   }
   return `线上 ${base.contentVersion}：${(before.poems ?? []).length} 首 / ${(before.dynasties ?? []).length} 组 `
     + `→ 本次 ${(after.poems ?? []).length} 首 / ${(after.dynasties ?? []).length} 组；`
-    + `新增 ${added.length} 首（${added.map((x) => x.title).join('、')}）；已发布 ${(before.poems ?? []).length} 首正文/其它字段逐字节未变；`
+    + `新增 ${added.length} 首（${added.map((x) => x.title).join('、')}）；已发布作品无未获准的改动；`
+    + `来源路径迁移 ${d.migrated.length} 首（${d.migrated.map((x) => `${x.id}：${x.fields.join('+')}`).join('；') || '无'}）；`
     + `已登记的**排序键**改动 ${d.reordered.length} 首（`
     + (d.reordered.length ? d.reordered.map((x) => `${x.id}：${x.fields.join('+')}`).join('；') : '无')
     + `）；快照 sha256=${dl.sha256.slice(0, 16)}…`;
@@ -1121,7 +1115,7 @@ function main() {
   // 变体是 debug 时，绝不能让人把「全绿」读成「可以正式发布」。
   if (variant === 'debug') {
     console.log('⚠ 本次构建是 **debug 变体（debug 签名）**：这只是**演练口径**，不得用于正式发布；');
-    console.log('   正式发布要 `--android-variant release`（四项 SUOFEI_* 由 CI 从仓库 secrets 注入，约定见 docs/design/ci-and-signing.md）。');
+    console.log('   正式发布要 `--android-variant release`（四项 SUOFEI_* 由 CI 从仓库 secrets 注入，约定见 items/release-line/ci-and-signing.md）。');
   } else if (variant === 'release') {
     console.log('本次构建是 **release 变体**：签名由四项 SUOFEI_* 环境变量提供；证书 DN 见上面的 apk-signing 门。');
   }
