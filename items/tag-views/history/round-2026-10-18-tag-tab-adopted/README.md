@@ -1,8 +1,8 @@
 # 标签 tab 原型（朝代 ｜ 标签）—— 单版 · 可操作 · 夹具数据
 
-> 父项：[`tag-views`](../item.md) ← [`content-tags`](../../content-tags/item.md)；语义边界见 [`tag-semantics`](../../tag-semantics/item.md)。
-> **这一份是原型材料，不是产品实施、不是整页规格、不是发布。**
-> 上一轮（三入口候选 A／B／C）已整轮归档到 [`../history/round-2026-10-18-abc-candidates/`](../history/round-2026-10-18-abc-candidates/ARCHIVE.md)（`git mv`，含 13 张图 / README / 自检脚本，一个文件都没删）。
+> [视图](../../item.md) · [内容标签](../../../content-tags/item.md) · [语义](../../../tag-semantics/item.md)
+> 本轮组合已采纳，范围见[归档说明](ARCHIVE.md)。材料使用测试夹具。
+> 上一轮[三入口候选 A／B／C](../round-2026-10-18-abc-candidates/ARCHIVE.md)已整轮归档，含 13 张图、README 和自检脚本。
 > 本轮**只出一版**，取代 A／B／C；用户已选「A 顶部 tab」，本轮按新意见改造后重出。
 
 ## 1 · 打开与复跑
@@ -11,8 +11,7 @@
 - 复跑自检（本机无头 Chromium；找不到就**如实 exit 2**）：
 
 ```sh
-node items/tag-views/prototypes/check-tag-views.mjs           # 出图 + 断言
-node items/tag-views/prototypes/check-tag-views.mjs --no-shot  # 只跑断言
+node items/tag-views/history/round-2026-10-18-tag-tab-adopted/check-tag-views.mjs --no-shot
 ```
 
 页面顶部那条**原型条**（虚线框）**不属于应用页面**：它标着「讨论原型 · 非产品实施 · 夹具数据」，并给出视口宽、内容宽 C 和 `scroll` 读数。`.pg` 里的东西才是被评审的那一层。
@@ -109,8 +108,7 @@ node items/tag-views/prototypes/check-tag-views.mjs --no-shot  # 只跑断言
 ## 8 · 自检（**67 条断言 / 失败 0**，可复跑）
 
 ```sh
-node items/tag-views/prototypes/check-tag-views.mjs            # 出图 + 断言
-node items/tag-views/prototypes/check-tag-views.mjs --no-shot   # 只断言
+node items/tag-views/history/round-2026-10-18-tag-tab-adopted/check-tag-views.mjs --no-shot   # 只断言，省略 --no-shot 会重写截图
 ```
 
 按本轮要求重写的断言（不是上一版那套）：

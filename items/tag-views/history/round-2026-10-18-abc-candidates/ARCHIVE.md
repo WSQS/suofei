@@ -1,7 +1,7 @@
 # 归档轮次：多浏览视图「三入口候选 A／B／C」（round-2026-10-18-abc-candidates）
 
 > 材料整轮搬入本目录（`q-tag-views.html` / `README.md` / `check-tag-views.mjs` / 13 张 430·320 图），用 `git mv`，**一个文件都没删**。
-> 归档原因：用户 2026-10-18 选定「A 顶部 tab」并要求改造后**重出一版** ⇒ 新一版原型在 [`../../prototypes/`](../../prototypes/README.md)，本目录只作**审计线索**。
+> 2026-10-18 用户选定顶部 tab，要求改造后重出一版。后续[整合原型和采纳记录](../round-2026-10-18-tag-tab-adopted/ARCHIVE.md)已归档。本目录保留初轮比较材料。
 
 ## 被替代的范围（就地标注，不是追加新结论）
 
@@ -23,6 +23,6 @@
 node items/tag-views/history/round-2026-10-18-abc-candidates/check-tag-views.mjs --no-shot
 ```
 
-⚠ 这个脚本与目录内的 `q-tag-views.html` 配套（它读同目录页面）。新一版的脚本在 `../../prototypes/check-tag-views.mjs`。
+本目录脚本仅对应同目录内的 `q-tag-views.html`。后续版本见[整合版脚本](../round-2026-10-18-tag-tab-adopted/check-tag-views.mjs)。
 
 ⚠⚠ **归档后路径深度变了**：脚本里 `ROOT = resolve(HERE, '../../..')` 当年等于仓库根（它住在 `prototypes/`），现在指向 `items/` ⇒ 「诗页正文与源文件逐行一致」那条会因找不到 `content/poems` 而**如实失败**（`ENOENT`，exit 2）。这是**归档搬家的副作用，不是页面回退**；要在这里复跑，把 `ROOT` 改成 `resolve(HERE, '../../../..')` 即可（本归档**不再改脚本**，保持它搬家前的原样）。

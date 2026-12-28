@@ -1,7 +1,7 @@
 # Web 端取证：三首杜甫诗 `orderInSource` 改为 1/2/3 后，**两个视图的三行次序**（2026-10-19）
 
 > 本目录是**演练/取证材料**，不是规格、不进 CI。口径与底本事实见
-> [`../../sources/wangyue-intake.md`](../../sources/wangyue-intake.md) **§6.5**；
+> [《望岳》录入记录](../../../sources/wangyue-intake.md) **§6.5**；
 > Android 侧同一次改动的设备帧在 [`../../device-acceptance/wangyue-order/`](../../device-acceptance/wangyue-order/README.md)。
 
 ## 为什么还要这一份
@@ -17,7 +17,7 @@
 ## 怎么复跑
 
 ```sh
-CHROME_BIN='C:/Users/wsqsy/AppData/Local/Chromium/Application/chrome.exe' \
+CHROME_BIN="$HOME/AppData/Local/Chromium/Application/chrome.exe" \
   node docs/reviews/ui-review/materials-wangyue-order/web-two-views.mjs
 ```
 
