@@ -1,79 +1,78 @@
-# 新增诗作的录入与核对流程（现格式 `formatVersion: 2`）
+# 新增与校订诗作
 
-> 用途：用户之后给「下一批诗」时，照这份做——**不需要先改代码**（多朝代已就绪，见 §5/§6）。
-> 本文只写**怎么录、怎么核、哪里有坑**；内容本身的取舍（选哪些诗、底本、异文）由内容线定。
->
-> ⚠ **现状（2026-10-16）**：用户已选定**第一首**（毛《七律·和郭沫若同志》）；人类问题 `q-2fa8c3a3`
-> **已关**（用户在普通消息里选定，out-of-band 已答）⇒ **不必再等清单**。但该作品**不是公版**
-> （权利分析见 `docs/sources/mao-he-guo-moruo-intake.md`）：**权利门未过之前，不把正文写进 `content/`**，
-> 也不抄**全文/现代译注**（本流程只准备“怎么录”，不代替版权判定）。
+从仓库根目录操作。先按 [README](../README.md) 的说明运行 `npm ci`。这里使用 `formatVersion 3`，完整字段、路径限制与诊断见[内容契约](design/content-contract.md)。
 
-## 1 文件与命名：ID 从路径派生
+## 1. 核对原文与来源
 
-- 路径：`content/poems/<集合名>/<题名>.md`（现库：`content/poems/古诗十九首/<题名>.md`）。
-- **ID ＝ 相对 `content/poems/` 的完整相对路径、去掉 `.md`、把 `/` 写成 `-`**；再做 **NFC 归一**。
-  例：`古诗十九首/行行重行行.md` ⇒ id `古诗十九首-行行重行行`。
-- 允许根下直接放文件，也允许多层目录；**层级由人定，ID 跟着变**（改了层级＝改了 ID）。
-- **判重**：`NFC + 大小写折叠`后相同即视为同一个 ID，报 `ID_DUPLICATE` 并**逐条列出冲突路径**。
-- ⚠ **真陷阱**：题名里**本身带 `-`** 会与「路径拼出来的 `-`」撞车（`A/B-C.md` 与 `A-B/C.md` 折叠后相同）。
-  含连字符的题名请先想清楚层级，别靠运气。
+1. 在 [docs/sources/](sources/) 记录所据版本、可复查的出处、访问日期、异文和权利情况。区分底本、校本与现代转录，缺证的地方明确写出。正文采用已选择的底本。
+2. 查 [content/poems/](../content/poems/) 中是否已收录。作品可有多个标签，同一首只维护一份源文件。已有作品移动、改名会改变 ID 和分享链接，也会影响发布时对已收作品的比对。
+3. 核对朝代和标签中的位置。例见[《望岳》§6.5](sources/wangyue-intake.md)与[《垓下歌》](sources/xiang-yu-gaixia-ge-intake.md)。库内位置、网站目录的相对先后和原书编次所需的证据不同。
 
-## 2 front matter（现格式；**不要再写 v1 的键**）
+## 2. 写 Markdown
 
-| 键 | 必填 | 规则 |
-|---|---|---|
-| `title` | ✔ | 显示用题名 |
-| `author` | ✔ | 字符串。「佚名/无名氏/阙名/未知/未详/不详」这批标记见 `schema/unknown-authors.json`（排序与展示共用同一批） |
-| `dynasty` | ✔ | **必须逐字符等于**注册表里的中文 label（`tools/lib/dynasties.mjs`）：先秦／汉／魏晋／南北朝／唐／宋／元／明／清／近现代／未详。**精确匹配、不 trim、不做别名**（「东汉」不会静默归到「汉」，未声明的 label 直接报 `DYNASTY_UNDECLARED`） |
-| `source` | ✔ | 底本与来源正文（详情页顶部那段） |
-| `genre` | — | 自由字符串（如 `五言古诗`），只做类型校验，无注册表 |
-| `orderInSource` | — | 底本原次序：**≥1 的整数**，**组内**次序；不写不报错 |
+文件放在 `content/poems/`，允许多级目录，使用 UTF-8、LF。ID 取相对路径，去掉 `.md`，将目录分隔符换成 `-`。例如 [古诗十九首/行行重行行.md](../content/poems/古诗十九首/行行重行行.md) 的 ID 为 `古诗十九首-行行重行行`。可参照该文件的完整格式。下面只摘录其字段写法，来源从简，录入时保留完整出处。
 
-⚠ v1 的 `id` / `dynastyOrder` / `dynastyKey` / `dynastyLabel` / `era` / `variants` / `authorSortKey` / `titleSortKey`
-**一个都不要写**：编译器会报「新格式已去掉源字段」而且**不静默转换**（要保留的考据搬进 `## 详情`）。
-
-## 3 正文与节
-
-- **正文区 ＝ 原文**：**空行＝分段**（产物里的 `stanzas`）；一行＝一个印刷行（窄屏的视觉折行是显示层的事，不改数据）。
-- `## 详情`：考据／来源／异文。内容是**最小 Markdown 闭集**：
-  段落／段内换行／`- ` 无序列表／`1. ` 有序列表／`**粗体**`／`*斜体*`／`### ` 三级标题／`> ` 引用。
-  **表格、行内代码、图片、链接、代码围栏、`# ` 与 `#### `、任务列表、脚注、行首 HTML 一律报错**
-  （闭集之外出现即错，不会静默降级）；块标记必须**行首第 0 列 ＋ 恰好一个空格 ＋ 其后非空白**。
-- `## 笔记`：用户个人笔记（**不代用户创作**）。
-- **空节 ⇒ 值写 `null`、键仍在**（不是删键、也不是 `""`；空白节也算空节）。
-- 未知节名／重复节名 ⇒ 报错。
-
-## 4 四步核对（每条都要真 exit；`> 日志 2>&1; echo $?`，别用管道取状态）
-
-```bash
-node tools/build-content.mjs --content-version <新版本> --previous-version <上一版> --order source --minify
-cp dist/content.json android/app/src/main/assets/content/content.json
-node tools/check-bundled-content.mjs          # 比 dynasties+poems，忽略版本/时间戳
-npm test
-cd android && JAVA_HOME='<JDK17>' ./gradlew testDebugUnitTest --offline --no-build-cache --rerun-tasks
+```yaml
+---
+title: "行行重行行"
+author: "佚名"
+dynasty: "汉"
+genre: "五言古诗"
+orderInSource: 1
+tags:
+  - id: 古诗十九首
+    orderInTag: 1
+source: "《文选》卷二十九·杂诗上「古诗一十九首」（李善注本）"
+---
 ```
 
-发布前另跑 `node release/check-ready.mjs`（26 项门，含真跑门）；那一步与版本号/签名有关，见 `docs/local-stage-delivery.md`。
+| 字段 | 录入规则 |
+|---|---|
+| `title`、`author`、`source` | 必填，分别为题名、作者和可核的底本与来源。佚名写「佚名」 |
+| `dynasty` | 必填，逐字匹配[朝代注册表](../tools/lib/dynasties.mjs)的中文名称。未知写「未详」 |
+| `genre` | 可选，诗页身份行的体裁 |
+| `orderInSource` | 必填正整数，同一朝代内跨作者唯一。可以留空号，不能省略或写 `null`。按已核次序或明确约定的组内位置填写 |
+| `tags` | 可省略或写 `[]`。有归属时逐条写 `id` 和 `orderInTag`，同一首不能重复同一标签 |
+| `tags[].orderInTag` | 必填正整数，同一标签内唯一。与朝代组内序号分别核实 |
 
-## 5 多朝代：**已就绪**，但**没有过真实多组内容**
+编译器按注册表排朝代，按 `orderInSource` 排组内作品。它从各诗归属汇总标签，按拼音排列标签，按 `orderInTag` 排列成员。无须手写标签总表、作品 ID、拼音排序键或旧字段 `variants`。例如《唐诗三百首》标签下的《望岳》《梦李白二首》按已核的站内相对次序排列，不能据此宣称原书编号。
 
-- **组序**由注册表 `order` 决定：编译器把顶层 `dynasties` 写成「**实际有内容的组**」按 order 升序的**中文值数组**。
-- **两端的分组都照这个数组**（Web `groupPoems`；Android 同样要求 `dynasty` 在顶层 `dynasties` 里声明过）。
-  Web 里那个按拼音排的 `leftovers` 分支是**给手写 JSON 兜底**的，正常产物走不到。
-- **组内次序 ＝ 产物数组次序**（`--order source`；`orderInSource` 升序），客户端**不重排**。
-- ⚠ **诚实边界**：至今**没有真实的多组内容**（本库只有「汉」一组）⇒ 多组时的界面表现
-  （组头、每组各自「[N] 首」、各组折叠状态互不影响……）**只用夹具验过**。加第二组时应**人工在两端各看一遍**，
-  并把「看过」记在这里或 status 里。
+在第二个 `---` 分隔符之后直接写正文，不加「正文」标题。每个印刷行一行，空行分段。诗按底本分行。词按句末 `。`、`？`、`！` 换行，片间空一行，参见[《唐多令》记录](sources/liu-guo-tang-duo-ling-intake.md)。
 
-## 6 新增朝代要不要改代码？
+- 正文之后可写 `## 详情` 和 `## 笔记`，各至多一次。考据、异文、同书不同本与分段依据放在详情。笔记只写用户提供并允许公开的内容。缺节或空节编译为 `null`。
+- 两节支持段落、段内换行、无序列表、有序列表、粗体、斜体、三级标题和引用。表格、图片、代码围栏不在[允许范围](../schema/markdown-subset.json)内。
 
-**不用**——注册表已含 11 个常用 label（先秦…近现代／未详）。只有当你要用表里**没有**的 label
-（例如「五代十国」）时，才需要三处一起改：`tools/lib/dynasties.mjs` 加一条（key/label/order）
-＋ 同步 `docs/design/content-contract.md` §1.3 ＋ 两端的组名清单。编译器对未声明 label 会**报错并提示这条路径**
-（这是刻意的：组名是一次**显式**决定，不做别名猜测）。
+## 3. 更新诗源清单
 
-## 7 录入时不要做的事
+新增、删除、改名或移动文件时，先用 `git status --short` 核对范围，只暂存本次的诗源路径（移动要包括旧路径与新路径）。生成器读取 Git 索引，未跟踪的新诗不会进入清单。仅修改原文件正文时可跳过这一步。
 
-- 不代用户写笔记或任何第一人称内容；不抓整库当素材；不把现代译注当作原文。
-- 来源逐字保留（含访问日期与对校本），异文**逐字**写进 `## 详情`，不概括、不改写。
-- 不为了「凑齐」而编造底本/异文；查不到就**如实空着或写明未核**。
+```bash
+git ls-files -- content/poems
+node tools/gen-tracked-poems-manifest.mjs
+git diff HEAD -- content/tracked-poems.json
+```
+
+[清单](../content/tracked-poems.json)由工具生成。若出现范围外的路径，先核对暂存区，保留他人的改动。提交时将清单与相关诗源一起纳入本次提交的明确路径。
+
+## 4. 验证与预览
+
+```bash
+npm run check:content
+npm run build:content
+npm run validate:content
+node tools/check-fieldset.mjs
+node web/scripts/prepare-dev-content.mjs --from dist/content.json
+```
+
+逐条确认退出码为 0。`ORDER_IN_SOURCE_REQUIRED` 表示缺朝代组内次序，`ORDER_IN_SOURCE_DUP` 表示组内重号，`TAG_ORDER_REQUIRED` 表示标签内缺次序。真实目录和标签均由这批源文件生成。按 [Web 指南](../web/README.md)预览，核对两种目录、正文分行、详情和空笔记状态。
+
+```bash
+node tools/check-bundled-content.mjs
+npm test
+```
+
+内置内容检查会比较诗源重编结果与 Android 内置 JSON，有 `web/content.json` 时也会比对它。缺失的 Web 副本会报告「没查」。改了诗源而尚未更新内置内容时，差异应当可见。
+
+## 5. 同步内置内容
+
+本地默认编译得到 `0.0.0-dev+…`，只用于预览和测试。准备交付时按[发布指南](../release/README.md)确定递增的内容版本，以明确的 `--content-version` 和 `--out` 生成 `android/app/src/main/assets/content/content.json`，核对版本、生成时间与实际变更，再重跑第 4 步和 [Android 单测](android.md)。发布构建会从同一份压缩产物制作站点、更新快照与 APK。只完成内容核对不能证明已发布或已验证阅读体验。

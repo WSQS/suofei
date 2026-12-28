@@ -1,6 +1,6 @@
-# 真机/模拟器验收计划（待授权执行）
+# 首轮设备验收计划（2026-10-14 历史稿）
 
-> 2026-10-14 由负责人起草。**状态：未执行**——需要用户单独授权（工程约定：涉及设备的动作要先核对设备身份与占用）。
+> 用户后续选定模拟器作为验收基准。历次结果见[设备验收记录](../reviews/device-acceptance/)与[项目状态](../status.md)。下文保留当时的环境、设备与步骤，不得据此沿用设备标识或推断本次已获授权。执行前需核对设备身份、占用与授权。
 > 这份文档的作用：授权后可以**照着跑**，不用再临时设计；也让用户先看清「我会做什么、不会做什么」。
 
 ## 一、这次要验证什么（以及明确不验证什么）
@@ -25,7 +25,7 @@
 已核实事实（2026-10-14 实测，可能过期，执行时**重新实测**）：
 
 - AVD 在 `~/.android/avd`，有 `Pixel_6`、`UE_pixel_6_API_35`（android-35 google_apis x86_64）。
-- 本机设了 `ANDROID_SDK_HOME=<SDK 目录>`，所以 `emulator -avd <名字>` 会去 `$ANDROID_SDK_HOME\avd` 找而不认 AVD ⇒ 必须 `export ANDROID_AVD_HOME=C:/Users/wsqsy/.android/avd`。
+- 本机设了 `ANDROID_SDK_HOME=<SDK 目录>`，所以 `emulator -avd <名字>` 会去 `$ANDROID_SDK_HOME\avd` 找而不认 AVD ⇒ 必须 `export ANDROID_AVD_HOME="$HOME/.android/avd"`。
 - 启动参数：`-no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect`（WHPX 可用，冷启约 12 秒）。
 - **本机还跑着别人正在用的模拟器实例**（`emulator-5554` 报 `model=V2364A`，那是 vivo 机型、**不是 AVD 镜像**）⇒ 自己起的那台很可能是 `5556`。
 
@@ -41,8 +41,8 @@
 
 ```bash
 # 0. 环境
-export ANDROID_AVD_HOME=C:/Users/wsqsy/.android/avd
-export ANDROID_HOME=C:/Users/wsqsy/AppData/Local/Android/Sdk
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+export ANDROID_HOME="$HOME/AppData/Local/Android/Sdk"
 ADB="$ANDROID_HOME/platform-tools/adb.exe"
 
 # 1. 记录启动前的设备（用于识别自己那台）

@@ -1,7 +1,7 @@
 # 三首杜甫诗 `orderInSource` 改为 1/2/3 后的**模拟器实测留痕**（2026-10-19）
 
 > 本目录是**实测证据**，不是规格。内容口径（底本次序、为什么不称《全唐诗》全书编号）见
-> [`../../sources/wangyue-intake.md`](../../sources/wangyue-intake.md) **§6.5**。
+> [《望岳》录入记录](../../../sources/wangyue-intake.md) **§6.5**。
 > 改动前那一轮的留痕在 [`../wangyue/README.md`](../wangyue/README.md)（其 §2.1 的「唐组：梦一 → 梦二 → 望岳」**已被本次替代**）。
 
 ## 0 · 本次改了什么（一句话）

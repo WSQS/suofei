@@ -1,6 +1,7 @@
 # 多浏览视图（朝代 ／ 选本）—— 可操作原型 · 入口候选 A／B／C
 
-> 父项：[`tag-views`](../item.md) ← [`content-tags`](../../content-tags/item.md)；语义边界见 [`tag-semantics`](../../tag-semantics/item.md)。
+> [视图](../../item.md) · [内容标签](../../../content-tags/item.md) · [语义](../../../tag-semantics/item.md)
+> 初轮方案已由[整合版](../round-2026-10-18-tag-tab-adopted/ARCHIVE.md)取代。下文的复跑命令与端口信息保留搬迁前的环境。归档脚本依赖旧目录深度，详见[归档说明](ARCHIVE.md)。
 > **这一份是原型材料，不是产品实施、不是整页规格、不是发布。**
 > 数据分两半：**诗的正文／作者／朝代／体裁／底本／详情＝真实内容（只读抄自 `content/poems/`）**；
 > **「选本」与「诗 ↔ 选本」的归属＝夹具**（临时编造，只为把界面表达出来）。本目录不写 `content/`，不给真诗打标签。
@@ -123,7 +124,7 @@ uv run python -m http.server 8811          # 或：npx serve .
 
 ```sh
 # 本机无头 Chromium；找不到会如实 exit 2
-CHROME_BIN='C:/Users/wsqsy/AppData/Local/Chromium/Application/chrome.exe' \
+CHROME_BIN="$HOME/AppData/Local/Chromium/Application/chrome.exe" \
   node items/tag-views/prototypes/check-tag-views.mjs
 
 # 只跑断言、不出图

@@ -1,7 +1,7 @@
 # CI、签名与 secrets（索斐）
 
 > 2026-10-14 起草。用户已拍板：**正式密钥放 GitHub Actions secrets，由 CI 签名**。
-> 本文记录：正式签名需要什么、谁来做、本地怎么演练、**哪些已实测、哪些还没**。
+> GitHub Actions 已使用固定签名发布 APK。本文保留首次配置和本地签名记录，旧命令仅供追溯。现行流程见[发布指南](../../release/README.md)，授权边界见[工作约定](../../AGENTS.md)。
 
 ## 一、正式签名需要什么
 
@@ -18,7 +18,7 @@ Android 要求：同一 `applicationId`（`dev.sopho.suofei`）的后续版本�
 
 **四项齐全**才配置 release 签名；**缺任何一项、并请求 release 产物时构建 fail-closed 明确失败**——绝不悄悄退回 debug 签名（那样产出的包会被误当成正式包，而这种错发出去收不回）。
 
-## 二、这四项怎么来的（已做过，可复跑）
+## 二、首次配置记录（2026-10-14，仅供追溯）
 
 脚本：`release/init-signing-key.sh`（可读、可复跑、不含任何密钥材料）。
 
@@ -38,10 +38,10 @@ SUOFEI_KEY_ALIAS
 SUOFEI_KEY_PASSWORD
 ```
 
-> ⚠️ **必须离线备份** `~/.suofei/suofei-release.jks` 与 `~/.suofei/store-password.txt`。丢了 = 已装用户永远无法升级。
+> 保持签名密钥连续才能为已安装的应用正常提供覆盖升级。独立离线备份仍待决定，[恢复说明](signing-key-recovery.md)记录了风险与步骤。
 > 它们**不在仓库里**，也**不该**出现在任何聊天/截图里。
 
-## 三、已验证 / 未验证（诚实边界）
+## 三、首次配置时的验证范围
 
 | 环节 | 状态 |
 |---|---|
@@ -50,10 +50,10 @@ SUOFEI_KEY_PASSWORD
 | **带正式密钥的 `assembleRelease`** | **已实测**：BUILD SUCCESSFUL，产出 `app-release.apk`（7,029,170 字节） |
 | **签名证书正确** | **已实测**：`apksigner verify --print-certs` → `CN=Suofei, OU=suofei, O=WSQS, C=CN`（**不是** `CN=Android Debug`） |
 | 仓库 secrets 写入 | **已实测**（`gh secret list` 见到四个名字） |
-| **CI 上由 secrets 注入并签名** | **未验证**（工作流尚未跑过；CI 环境的 JDK/SDK/Chromium/依赖下载都未验证） |
-| 覆盖升级（装 v1 再装 v2） | **未验证**（需要两台真机版本，且从未在设备上装过） |
+| **CI 上由 secrets 注入并签名** | 当时未验证，后续已完成，见第五节 |
+| 覆盖升级（装旧版再装新版） | 当时未做设备测试。签名一致是覆盖升级的必要条件，仍需在同一设备上验证 |
 
-## 四、本地演练（可选，用同一枚密钥）
+## 四、早期本地签名演练（仅供追溯）
 
 ```bash
 export JAVA_HOME="C:/Users/<你>/.jdks/ms-17.0.17"
@@ -67,7 +67,7 @@ cd android && ./gradlew assembleRelease
 
 （命令里只有 `$(cat 文件)`，没有明文口令。）
 
-## 五、还没做的
+## 五、后续进展
 
-- CI 工作流本身（tag → 签名构建 → 发 Release；master → 部署 Pages）：待发布线把 `--android-variant release` 落地后再写，且**第一次跑 CI 一定会需要迭代**（Chromium 路径、Gradle 是否离线、依赖镜像这些都是 CI 侧新环境）。
-- 覆盖升级验证（装旧版再装新版）：需要设备，属真机验收的一部分。
+- [发布工作流](../../.github/workflows/release.yml)已接入正式签名、就绪检查、Release 和 Pages。推送发布 tag 或手动触发，具体模式见[发布指南](../../release/README.md)。
+- 证书与包内内容已读回。实际安装和覆盖升级的验证范围见[项目状态](../status.md)。

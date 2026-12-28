@@ -1,123 +1,58 @@
-# release/ — 发布流水线（工作线 F）
+# 索斐发布指南
 
-把「一次发布要发生什么」写成能真跑的两个脚本。**设计、取舍、就绪检查全表、演练证据、未验证边界都在
-[`../docs/design/release-pipeline.md`](../docs/design/release-pipeline.md)**，本文件只讲怎么跑。
+[当前版本与回执](../docs/status.md) · [工作流](../.github/workflows/release.yml) · [构建脚本](build-release.mjs) · [就绪检查](check-ready.mjs) · [同应用版本刷新](../docs/design/same-app-content-refresh.md)
 
-> ⚠️ 本目录**不做**发布动作：不推远端、不打 tag、不启用 Pages/Release、不签名、不装设备。
-> 产物只落在 `release/out/`（已由 `release/.gitignore` 忽略；**没有改根 `.gitignore`**）。
+## 选择发布方式
 
-## 怎么跑
+正式发布从 `v<应用版本>+content-<YYYY.MM.DD.N>` 形式的 Git tag 读取两个版本。内容版本按年、月、日、序号逐段比较，`N` 从 1 起。用新版本演练，旧回执中的 tag 只供查证。
 
-```bash
-# 1) 正式发布形态：tag 同时带两个号（用户 2026-10-16 拍板）
-#      v<应用资源版本>+content-<内容版本>
-node release/build-release.mjs --tag 'v0.2.0+content-2026.10.16.5'
-
-# 2) 就绪检查：0 = 全绿（可以推进最新版）；1 = 有红项（禁止推进）
-node release/check-ready.mjs                    # 含两个「真跑」门，约 70 秒（条数见汇总行）
-node release/check-ready.mjs --skip-live        # 不跑真跑门（它们会标黄，**不是绿**）
-node release/check-ready.mjs --live-only        # 只跑真跑门（迭代时用）
-```
-
-**tag 里两个号都必须解析得出来**，缺号或形状不符会直接拒绝并打印期望格式（fail-closed，不猜默认）。
-`--content-version` 只作**本地演练**用途：
-
-```bash
-node release/build-release.mjs --content-version 2026.10.16.5   # 只给内容版本（演练）
-node release/build-release.mjs --version-source date            # UTC 当天日期 + 当日递增（演练）
-```
-
-**变体与签名**（正式发布必须用 release 变体 + 正式签名）：
-
-```bash
-node release/build-release.mjs --tag 'v0.2.0+content-2026.10.16.5' --android-variant release
-```
-
-- `--android-variant` 默认 `debug`（`assembleDebug`，debug 签名，**绝不能用于正式发布**）；
-- `release` ⇒ `assembleRelease`，**要求四项环境变量齐全**：`SUOFEI_KEYSTORE` / `SUOFEI_KEYSTORE_PASSWORD` /
-  `SUOFEI_KEY_ALIAS` / `SUOFEI_KEY_PASSWORD`（CI 由仓库 secrets 注入）。缺任何一项就**在动任何东西之前**
-  非零退出，**不生成密钥、不退回 debug 签名**；
-- 就绪检查的 `apk-signing` 门：release 变体会用 `apksigner verify --print-certs` 断言证书**不是** debug 证书
-  （是 ⇒ 红）并把证书 DN 打进回执；debug 变体如实标**黄**（「不能用于正式发布」，结论行也会写「演练口径就绪」）。
-- 实测口径（2026-10-14）：本机用那枚正式密钥跑 `--android-variant release`，`apk-signing` 绿并报出
-  `CN=Suofei, OU=suofei, O=WSQS, C=CN`；**CI 上「签名 + 验签 + 证书正确」这一环也已实测通过**
-  （secrets 注入成功、`apksigner` 验过、DN 正确）。仍未验证：整条 workflow 跑绿、Pages 真部署、真机安装/覆盖升级。
-- `apksigner` 输出格式**跨平台不同**（本机 `Signer #1 certificate DN:`，CI 上 `V2 Signer: certificate DN:`）——
-  解析只认 `certificate DN:` 这个共同子串；**验签通过但读不出 DN ⇒ 黄**（不是红）。可自测：`node release/selftest-apksigner.mjs`。
-- 签名约定见 `docs/design/ci-and-signing.md`。
-
-常用开关（`--help` 有全量）：`--out <dir>`、`--previous-version <v>`（单调性基线的**候选之一**：最终基线＝
-「线上内容真值 / 已发布 tag / 已提交内置内容 / 上次 manifest / 显式值」里**最大**的那个，
-只按**身份**排除「本次自己的产物与本次 tag 自身」；本次 contentVersion 必须**严格大于**它，否则拒绝——
-显式给小号**盖不住**线上/已发布 tag 的真值）、
-`--skip-apk`（只出内容/Web；就绪检查会因缺 APK 报红）、`--android-feed none`（不产出小纸条清单，仅演练用）、
-`--source-date-epoch <秒>`（固定 `generatedAt`，让产物字节可复现）、`--online`（Gradle 默认 `--offline`）。
-
-基线里**线上内容真值**这一路：构建时会发**一次只读 GET** 到站点 `content/latest.json`
-（`release/lib/live-version.mjs`，地址来源＝Android 的 `UpdateProtocol.BASE_URL`，可用 `SUOFEI_SITE_URL` 覆盖）。
-它只用于单调门，不改任何产物；**取不到就打印原因**并明说“这次它不参与基线”（已发布 tag 与内置产物仍参与）——
-不把“没查到”当成通过。
-
-## 产物（`release/out/`）
-
-| 路径 | 是什么 | 谁用 |
+| 情形 | 应用版本 | 触发方式和检查 |
 |---|---|---|
-| `dist/content.json` | **唯一一次编译**的规范产物（单行压缩 JSON，`--minify`；**不产边车**） | 留档；其它几处都是它的字节复制 |
-| `web/` | **站点根**（整目录部署）：`index.html`、`styles.css`、`manifest.json`、`sw.js`、`app/`、`icons/`（启动图标与 favicon；N1 字标＋无字极简记号 M1） | 浏览器 |
-| `web/content.json` | ＝`dist/content.json`（字节复制）；**必需**（契约 §4：内容单独取，不内联） | Web 端（SW 与壳同批缓存） |
-| `web/content/latest.json` + `web/content/<版本>/content.json` | 远端小纸条清单（含 `sha256` 字段）+ 快照 | Android 端 |
-| `apk/suofei-<内容版本>-debug.apk` | 内置同版内容的 APK（**debug 签名**） | 手动安装；正式 Release 前必须换固定签名 |
-| `release-manifest.json` | 本次发布的机器可读记录；**也是下一版的基线**（内容版本 + APP_VERSION） | 审计；就绪检查输入之一（哈希都会重算） |
-| `.work/` | 构建中间态：`android/`（只读副本）、`e2e/`（真跑门镜像根）、`logs/` | 无，可整个删 |
+| 应用升版 | Web 两处 `APP_VERSION`、Android `versionName` 和 tag 对齐，`versionCode` 递增 | 推送发布 tag 走 `release`，也可手动选择 `release` |
+| 同应用版本刷新内容 | 应用版本和 `versionCode` 保持不变，内容版本递增，仍重新打包 APK | 仅 `workflow_dispatch` 显式选择 `same-app-content-refresh`。推送同版本 tag 触发的升版流程会停下 |
 
-**不再产出任何 `content.json.sha256` 边车**（Web 侧与 `dist/` 都不产、不检查、不登记）；Android 清单里的 `sha256` **字段**保留。
+两种方式都要核对 `minAppVersionCode`。它表示能读取新内容的最低 Android 版本码，格式 v3 对应 `5`。同版本刷新还检查真实旧站点、基线 tag、应用源码和内容差异，适用于有新增作品且满足[改动限制](../docs/design/same-app-content-refresh.md)的批次。删改已发布正文、改变字段集或修改应用代码时需重新评估发布方式。
 
-## 三条硬规则
+## 本地演练
 
-1. **只写 `release/out/`**：`content/`、`tools/`、`schema/`、`android/`、`web/` 只读/被调用；
-   APK 与单测都在 `android/` 的**只读副本**里做（内容注入到副本的 assets），跑完 `git status` 应当是干净的。
-   副本里的**代码**必须与仓库逐字节一致，否则直接拒绝跑（防「改副本里的测试让它变绿」）。
-2. **同源靠重算，不靠声明**：`web/content.json`、Android 快照、APK 内 `assets/content/content.json`
-   都要求与 `dist/content.json` **逐字节相同**（构建时比对 + 就绪检查重算 + 从 APK 里读回来比对）。不一致就非零退出。
-3. **两个真跑门**：用 `out/web` 的构建产物真跑 **E 自己的** e2e（真 Chromium；事后机械核对被测站点就是本次产物），
-   以及 Android 单测（`--rerun-tasks` 强制，内置内容＝本次产物）。**跑不了就标黄写明原因，绝不静默跳过、也不当通过。**
-   手跑单测时请自己加 `--rerun-tasks`：不加的话 Gradle 会因为 `src/main/assets/**` 不是声明输入而
-   `UP-TO-DATE`/`FROM-CACHE` —— 实测「故意删掉内置内容里的一首、照样退出码 0」，那是假绿。
+以下命令从仓库根目录运行，使用 Bash、Node.js 和 Git。先按[根目录说明](../README.md)安装依赖。构建默认会尝试只读获取线上 `content/latest.json`，可用环境变量 `SUOFEI_SITE_URL` 指向本机测试站点根。`--online` 控制 Gradle 依赖下载。
 
-**接缝（仓库级文件）**：被测的 e2e 需要**仓库级**文件（如 `schema/unknown-authors.json` —— 匿名作者清单的唯一来源）时，
-门用**环境变量**把它指回仓库（`UNKNOWN_AUTHORS_FILE`），**不**把 `schema/` 复制进产物工作目录（免得后人以为产物里该有它）；
-开跑前还会**预检**被测脚本会读的仓库级路径，缺了直接报红（**不跳过、不降级成黄**），失败信息里写出实际传的路径。
-要临时换来源就自己设这个环境变量（门会校验它确实存在）。
+**只检查站点与内容**。使用全新的临时输出目录。`date` 从 UTC 日期和本地当天已有 tag 推导演练版本。构建仍检查版本递增，跳过 APK 的产物无法通过发布就绪检查。
 
-另外：`build-release.mjs` **开跑时会先清掉本次产物目录里的残留** —— `web/`、`apk/` 整份删（派生物，每次重建），
-`dist/` 只剪掉「本产物集之外」的文件（不整删：编译失败要保留上一版的规范产物与 manifest，它们同时是下一版的基线）。
-所以**一次失败的构建会让 `out/` 缺 `web/`**：这时就绪检查会报「产物目录不完整」——那是“上次构建失败”的信号，不是产物坏了。
+```bash
+out_dir="$(mktemp -d)"
+node release/build-release.mjs --version-source date --skip-apk --min-app-version-code 5 --out "$out_dir"
+```
 
-## 在 CI 里跑（注意两个前置条件）
+**完整候选演练**。需事先准备符合上表的版本与源码、可访问的基线、[Android 开发环境](../docs/android.md)、Chrome 或 Chromium（必要时设置 `CHROME_BIN`）。下面以普通升版为例，`RELEASE_TAG` 由本次候选确定。无值时 Bash 会中止该命令。使用开发签名，不上传任何产物。
 
-`.github/workflows/release.yml` 已按本流水线的接口调它，但静态读它能看出两件**会让第一次 tag 失败**的事：
-① 就绪检查的 `schema-validation` 需要项目本地 `ajv`（`tools/validate-content.mjs` 依赖它）⇒ **检查之前要先 `npm ci`**；
-② 本流水线默认给 Gradle 传 `--offline`，CI 是冷缓存 ⇒ **要传 `--online`**（或先预热 Gradle 缓存）。
-两条的修法都写在设计文档 §7.4；**CI 路径在真跑通之前不算已验证**。
+```bash
+out_dir="$(mktemp -d)"
+node release/build-release.mjs --tag "${RELEASE_TAG:?请先设置本次候选的完整 tag}" \
+  --android-variant debug --min-app-version-code 5 --online --out "$out_dir" &&
+node release/check-ready.mjs --out "$out_dir"
+```
 
-## 演练约定
+同应用版本刷新时，给**构建与检查两条命令**都加 `--same-app-content-refresh`。同一批重复演练请使用新的 `--out`，保留原产物和检查报告。版本基线取可用证据中最高者，包括已发布 tag、已提交的内置内容、已有清单、线上版本与显式 `--previous-version`。按脚本规则排除本次自身，指定更低的基线不能绕过递增约束。线上读取失败时查看具体未核项。
 
-想用**同一个 `APP_VERSION`** 重跑演练时，先 `rm -rf release/out`（或换个 `--out`）：
-否则上一版的 `release-manifest.json` 还在，`app-version-bumped` 会按规则报「APP_VERSION 没递增」——
-那是**正确**的红（真发布本就不该同版本重发），不是流水线的毛病。
+## 核对产物
 
-## 现在没有已知红项（以及看到红项时怎么读）
+下列路径相对于 `--out`，默认目录是 `release/out/`。脚本复制 Android 工程，在副本里注入内容和构建。产物路径由 [artifacts.mjs](lib/artifacts.mjs) 定义。
 
-2026-10-16 两个真跑门都已转绿：那两条历史问题（「内置产物是旧的」+ D 线那条写死异文条数的断言；
-真跑门的接缝：镜像根缺仓库级 `schema/`）都已修好 —— 详贴与判据见设计文档 §9.3。
+| 路径 | 用途 |
+|---|---|
+| `dist/content.json` | 一次编译得到的压缩内容，供下列副本逐字节核对 |
+| `web/` | Pages 站点根，含 `content.json`、站点资源及写入修订号的 `app/config.js` 和 `sw.js` |
+| `web/content/latest.json`、`web/content/<版本>/content.json` | Android 更新清单和快照。清单包含 SHA-256，无独立摘要文件 |
+| `apk/suofei-<内容版本>.apk` | CI 正式签名 APK。开发包文件名另带 `-debug`，内置路径为 `assets/content/content.json` |
+| `release-manifest.json`、`.work/` | 构建清单、工作副本与日志 |
 
-判读规则（本目录不再列「已知红」清单，因为**问题一修它就过时**）：
+`check-ready.mjs` 会核对同源内容、版本、签名等，并执行 Web 端到端、Android JVM 和 Markdown 对照测试。逐项检查结果与跳过原因。**开发签名演练即使退出码为 0，结论仍是 `ready=false`**，详见[就绪判定](lib/readiness.mjs)。已知静态校验遗漏 `sw.js` 单独出现的修订号偏差，仍需核对两份产物中的修订号与清单一致，详见[项目状态](../docs/status.md)。
 
-- **红**＝查过且不通过，**必须修**，不得推进最新版；失败点会**原样**列出来（含实际/期望值）与完整日志路径。
-- **黄**＝环境不可用/需人工确认（例如找不到浏览器、Gradle 拉不到依赖、源树有未提交改动）——**不是通过**。
-- **跳过**＝没查（例如没有上一版 manifest 时无法判断 APP_VERSION 是否递增）——同样**不是通过**。
-- 数字（断言条数、用例数、诗数）**一律取自本次运行结果**，本目录不写死任何会随别线变化的数。
+## 正式发布与核验
 
-## 需要授权才能做的（本目录里没有实现）
+公开推送、发布和签名密钥操作须单独授权。CI 使用 Node.js 22、JDK 17、Android SDK 36 和固定签名。手动触发时 `dry_run=true` 仍执行构建与检查，跳过 Release 和 Pages 部署。正式手动发布使用 `dry_run=false`。
 
-创建/推送仓库（A4.1）、启用 Pages（A4.2）、打 tag/挂 Release（A4.3）、固定签名（A4.4）、装设备验收（A5）。
+- 普通升版采用 [release-notes.md](notes/release-notes.md)。同版本刷新优先读 `notes/release-notes-same-app-<内容版本>.md`，没有专稿时使用[通用模板](notes/release-notes-same-app.md)。
+- 工作流通过就绪检查后上传产物、创建或更新 Release 附件，再部署 Pages。两项服务生效可能有延迟。发布后分别读回站点、更新清单、快照和 APK，核对版本、签名与内容，并记录[交付回执](../docs/local-stage-delivery.md)。
+- Pages 只保留本次部署的更新快照，旧快照地址可能返回 404。历史 APK 见对应 Release。签名和恢复背景见 [CI 记录](../docs/design/ci-and-signing.md)与[密钥恢复说明](../docs/design/signing-key-recovery.md)。
