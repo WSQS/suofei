@@ -63,9 +63,9 @@ v<应用资源版本>+content-<内容版本>       例如  v0.2.0+content-2026.1
 
 行为：`--tag` 时**两个号都必须解析得出来**，缺号或形状不符 ⇒ 非零退出并打印期望格式（不猜默认）。`--content-version` / `--version-source date` 保留但只是**本地演练用途**，流水线会明说「正式发布以 tag 为准」。所有来源都是显式输入，没有默认值 —— 「发布锚点必须是人给的」。
 
-发布前由就绪检查校验（§7）：`APP_VERSION` 在 `web/app/config.js` 与 `web/sw.js` **两处一致**（`app-version-agree`，并与 tag 里的应用版本对上）、`APP_VERSION` 比上一版**递增**（`app-version-bumped`，没有上一版记录时如实跳过并说明）、`contentVersion` 严格递增（`version-monotonic`）。
+首发时用上次构建清单比较应用版本，缺失时跳过。现行[发布检查](guide.md)以线上站点、更新清单和对应 tag 为准。应用升版要求应用版本与 `versionCode` 递增，同版本刷新要求两者不变。两种模式都要递增内容版本，验证真实旧站升级。
 
-其它控制点：`--previous-version`（基线，显式给了就只用它）、`--source-date-epoch`（固定 `generatedAt`，让产物字节可复现）。
+`--previous-version` 现在与其他历史内容版本一同取最大值。`--source-date-epoch` 固定 `generatedAt`，让产物字节可复现。
 
 ## 4. 产物清单：文件名 + 用途 + 谁消费
 
@@ -108,7 +108,9 @@ dist/content.json ──字节复制──► web/content.json ──►（Web �
 
 ## 7. 产物就绪检查（条目总数由工具在汇总行自报：`（共 N 项）`）
 
-`node release/check-ready.mjs` → 退出码 `0`＝全绿（可以推进），`1`＝有红项（**禁止推进**），`2`＝用法错误。`--skip-live`（不跑真跑门，**标黄不是绿**）、`--live-only`（只跑真跑门）、`--json`。
+> 本节记录首发时的检查与退出码。现行判定见[发布指南](guide.md#核对产物)和[两种模式对照](same-app-content-refresh.md#4-门在两种模式下的对照)。正式检查要求全部适用项通过，开发签名演练退出码为 0 也不能发布。
+
+首发时 `node release/check-ready.mjs` 的退出码为 `0`（全绿）、`1`（有红项）或 `2`（用法错误）。另有 `--skip-live`、`--live-only` 和 `--json`。
 
 **语义**：**绿**＝查过且通过；**红**＝查过且不通过（必须修）；**黄**＝环境不可用/需人工确认（**没通过**）；**跳过**＝没查（不是「查过了」）。红/黄/跳过分别列出，绝不合并成「差不多就行」。
 
@@ -133,7 +135,7 @@ debug 变体永远写「演练口径就绪（debug 签名 → 不得用于正式
 | 13 | `web-same-source` | 部署内容是 `dist` 的**字节复制** | APK 与 Web 发的不是同一份内容（核心事故） |
 | 14 | `web-required-files` | **部署契约**：白名单∪`content.json`∪E 的 `DEPLOY_FILES` 都在部署目录里 | 站点缺文件（少 `content.json` ⇒ Web 没内容可读） |
 | 15 | `app-version-agree` | **契约常量** `APP_VERSION`：`app/config.js` 与 `sw.js` 两处都写了、且相等；给了 tag 时还要与 tag 一致 | 站点缓存的版本键两处不一致 ⇒ 站点更新机制坏；或发布锚点与代码不一致 |
-| 16 | `app-version-bumped` | `APP_VERSION` 比上一版大 | 同版本重发会让浏览器沿用旧 cache（无上一版记录时如实**跳过**：**真发布必须保留上一版的 `release-manifest.json`，否则这一项只能跳过**） |
+| 16 | `app-version-bumped` | 升版时 `APP_VERSION` 比线上版本大 | 历史做法依赖上次清单，现行检查在缺少线上证据时阻止发布 |
 | 17 | `web-no-unexpected` | 部署目录顶层精确比对（含 E 的发布清单顶层名） | 夹具/测试/脚本/边车泄漏到公开站点 |
 | 18 | `android-manifest` | 清单字段齐、`sha256` 64 位小写十六进制、版本一致、`size` 与实际字节一致；**按 Android 端语义解析 `url`** 并核对它指回同一份字节 | Android 端会 404 / `SIZE_MISMATCH` / 拒绝更新 |
 | 19 | `apk-present` | APK 存在且文件哈希与清单一致 | 三样产物少一样 |

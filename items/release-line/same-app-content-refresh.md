@@ -17,7 +17,7 @@
 | `content/latest.json`（Android 前馈清单） | **新**（`contentVersion`/`sha256`/`size` 新的；`minAppVersionCode` 显式写能读取本次格式的最低应用版本码，格式 v3 用 `5`） |
 | APK | **重新打包**（内置新内容；**同版本号**——`versionName`/`versionCode` 一个都不动） |
 | Release | **新建**（新 tag）；历史 Release 与旧 tag 的资产**不动** |
-| 站点壳（HTML/JS/CSS） | 只有**内容修订协议**那几个文件（见 §7）；渲染/解析/样式/标记逐字节不变 |
+| 站点壳（HTML/JS/CSS） | 仅 `sw.js` 和 `app/config.js` 的 `CONTENT_REVISION` 变化，其余部署资源逐字节不变 |
 
 **它不是什么**：
 
@@ -63,24 +63,24 @@ Web 的更新通道是 Service Worker。浏览器只在 **`sw.js` 的字节变�
 
 ## 4. 门在两种模式下的对照
 
-目标是让 `config.js`、`sw.js` 的 `CONTENT_REVISION` 和清单的 `contentVersion` 三者一致。**静态检查有一处漏检**。[`app-version-agree`](../../release/check-ready.mjs) 在比较修订号之前就返回了。单独把 `sw.js` 的内容修订改成旧值，下面两项版本检查都会放行。[构建读回](../../release/lib/content-refresh.mjs)和 [Web 端到端测试](../../web/tests/e2e-cdp.mjs)另有校验。修复与回归测试见[待办](item.md#发布检查与记录的限制)。
+[就绪检查](../../release/check-ready.mjs)分别核对应用版本与内容修订号。过去只改错 `sw.js` 修订号也能通过静态检查。现在任一处修订号保留 `dev`、与另一处或清单不符都会失败，见[回归测试](../../tests/published-baseline.test.mjs)。
 
 | 门 | 默认（升版） | 同 app 内容刷新 | 说明 |
 |---|---|---|---|
-| `app-version-agree`（两处常量 + tag 应用版本） | 跑 | 跑 | 检查应用版本，与内容修订号分开，见上方限制 |
+| `app-version-agree` | 跑 | 跑 | Web 两处 `APP_VERSION` 与 Android `versionName`、构建清单和发布 tag 一致。tag 中的内容号也要与清单一致 |
 | `app-version-bumped`（APP_VERSION 必须递增） | **跑** | **SKIP** | 本模式的定义就是「不变」⇒ 前提被取代；由 `same-app-app-version-unchanged` **正面断言**它 == 线上现值 == 基线 tag 里的值 |
 | `apk-versioncode-bumped`（versionCode 必须递增） | **跑** | **SKIP** | 同上；由 `same-app-version-code-unchanged` 正面断言它 == 同 app 版本旧 tag 里的值 |
 | `apk-present` | 跑 | **跑** | 本模式**确实产 APK** |
 | `apk-builtin-same-source`（APK 内置 == dist == Web） | 跑 | **跑** | 最关键的一条 |
 | `apk-identity`（包名 / versionCode / versionName） | 跑 | **跑** | 对照本次应用身份 |
 | `apk-signing`（正式证书、非 debug） | 跑 | **跑** | debug 变体时如实标黄（不能用于正式发布） |
-| `version-monotonic` / `same-app-content-bumped` | 前者跑 | 两条都跑 | 后者比**线上真值**（站点 `content/<ver>/content.json` 对应的已发布版本）与**基线 tag 的内容版本**，取严 |
-| `same-app-baseline-tag` | — | 跑 | 挑「同 app 版本的旧发布 tag」（`v<应用版本>+content-*`，排除本次 tag，取内容版本最大者） |
+| `version-monotonic` / `published-content-bumped` | 都跑 | 都跑 | 内容号要高于构建记录的历史下限和当前线上版本 |
+| `published-baseline` | 跑 | 跑 | 以线上应用版本和内容号确定唯一 tag，核对旧站、Android 版本与内容快照。证据不全或冲突时拒绝发布 |
 | `same-app-android-source-identical` | — | 跑 | `git diff --no-renames --name-status -z <基线tag> -- android/` 分别核对内置内容、已跟踪的 JVM 单测和[旧 README 删除](#工程文档迁移)，不许未跟踪文件 |
-| `same-app-web-source-scope` | — | 跑 | 已发布文件中：冻结集（`index.html`/`styles.css`/`app/content.js`/`app/render.js`）不许变；改动必须逐条登记在 `WEB_PRODUCT_CHANGE_ALLOWLIST`（带理由）；其余一律红 |
-| `same-app-content-delta` | — | 跑 | 与线上已发布快照逐首逐字段比对，不删作品，确有新增，组名不删不乱序。除[指定的路径替换](#工程文档迁移)外，只接受 `PUBLISHED_POEM_FIELD_EDITS` 里逐首登记的**排序键**改动（只许 `orderInSource` / `tags[].orderInTag`，且标签 id/数量不许变；`orderInSource` 只放行「正整数 → 正整数」与「**null → 正整数**」——后者是必填键补齐的迁移方向，整数 → null 仍红）；登记了却没变（声明过期）也红 |
-| `content-revision-stamped` | 跑 | 跑 | 比对 `config.js` 修订与清单，检查 `sw.js` 缓存名结构，不单独比对其修订值 |
-| 三条真跑门（Web e2e / Android JVM 单测 / MD 契约对照） | 跑 | 跑 | 同 app 模式还**要求** e2e 拿到「真旧基底」才许跑（见 §6） |
+| `same-app-web-source-scope` | — | 跑 | 用旧站资源替换两处修订号，再与候选站点逐文件比对。增删文件或改代码都失败 |
+| `published-content-delta` | 跑，可不增诗 | 跑，必须增诗 | 与线上已发布快照逐首逐字段比对，不删作品，组名不删不乱序。除[指定的路径替换](#工程文档迁移)外，只接受 `PUBLISHED_POEM_FIELD_EDITS` 里逐首登记的排序键改动。`orderInSource` 可由 null 或正整数改为正整数。`tags[].orderInTag` 可调整，标签 id 和数量须保留。过期登记会失败 |
+| `content-revision-stamped` | 跑 | 跑 | 比对 `config.js`、`sw.js` 两处修订与构建清单、内容版本，检查缓存名与前缀 |
+| Web 端到端、Android JVM 单测、Markdown 契约对照 | 跑 | 跑 | 两种模式都必须用已核验的旧站验证真实升级链路（见 §6） |
 
 结论行也分开：本模式只会写
 **「结论：same-app 内容刷新就绪（APK 为同版本号重打包、内置 N 首；APP_VERSION x / versionCode y 未变，内容 A → B）」**，
@@ -90,15 +90,15 @@ Web 的更新通道是 Service Worker。浏览器只在 **`sw.js` 的字节变�
 
 | 要证明的事 | 来源 |
 |---|---|
-| 应用版本没变 | 线上站点 `${BASE_URL}/app/config.js` 的 `APP_VERSION`（`release/lib/live-version.mjs`） |
+| 应用版本没变 | [线上基线](../../release/lib/published-baseline.mjs)核对站点 `app/config.js`、`sw.js` 及 tag 中的 Android 版本 |
 | `versionCode` 没变 | **同 app 版本的旧发布 tag** 里的 `android/app/build.gradle.kts`（不写死数字 4） |
-| 应用代码没变 | 同一个 tag 的 Git 树（Android 比较文件状态和路径，Web 对照部署清单） |
-| 已发布内容是什么 | 线上已发布的内容快照 `content/<旧contentVersion>/content.json`（**不是**仓库里的内置副本） |
-| 旧站点是什么字节 | 同一个 tag 的 `web/**`（`git show <tag>:web/<file>`，二进制原样） |
+| 应用代码没变 | Android 对照 tag 固定的提交，Web 对照已核验的旧站和实际部署目录 |
+| 已发布内容是什么 | `content/latest.json` 指向的快照、其 SHA-256 与 Web `content.json` 逐项核对 |
+| 旧站点是什么字节 | 按旧 tag 的部署范围下载线上文件，与该提交写入旧修订号后的字节逐一比对 |
 
 ## 6. 同 app 版本旧包 → 新内容的更新链（实测口径）
 
-Web 第 9 节使用旧 tag 的站点和线上已发布快照，在同一来源下切换到新的内容修订。先核对作品确有增加，旧作品、朝代次序和已有标签成员仍保留。朝代及其成员按当前诗源检查。2026-10-23 新增宋组，此后在已有朝代增补作品也能验证更新。
+Web 第 9 节在同一来源下从真实旧站切换到候选站点。两种模式都保留旧作品、朝代次序和已有标签成员次序，按当前诗源核对分组。同版本刷新要有新增作品，应用升版允许数量不变。浏览器验证结束后会核对旧站和候选站点实际使用的文件。
 
 以下是最初 `0.1.3`、22 首的场景记录，当时的缓存名和提示语只适用于那轮验证。
 
@@ -117,9 +117,7 @@ Web 第 9 节使用旧 tag 的站点和线上已发布快照，在同一来源�
 
 ## 7. 内容修订协议的改动清单（与基线 tag 的逐条差异）
 
-这条路径对外声称「应用没变」。所以凡是**已发布文件**相对基线 tag 有变化，都必须能逐条说出「为什么属协议必需」。
-当前清单在 `release/lib/content-refresh.mjs: WEB_PRODUCT_CHANGE_ALLOWLIST`（`same-app-web-source-scope`
-门会逐条核对；以后纯内容刷新时这张表应当变空）：
+首次引入修订协议时，以下三个文件曾允许改动。现行检查已取消整文件例外，只允许 `sw.js` 和 `app/config.js` 中的 `CONTENT_REVISION` 按本次内容版本替换。下表保留当时的变更理由。
 
 | 文件 | 为什么必须改 |
 |---|---|
@@ -128,7 +126,7 @@ Web 第 9 节使用旧 tag 的站点和线上已发布快照，在同一来源�
 | `web/app/main.js` | 「有新版本」提示写明内容修订（同 app 版本时只说 `v0.1.3 → v0.1.3` 会误导）；并把修订带进内部诊断 `summary()` 供测试断言 |
 
 **冻结不变**（改了就不是「只换内容」）：`web/index.html`、`web/styles.css`、`web/app/content.js`、`web/app/render.js`。
-`web/tests/**`、`web/scripts/**`、`web/fixtures/**` 不部署，按非发布文件报告。Android 差异检查见[工程文档迁移](#工程文档迁移)与[开发指南](../android/item.md)。
+`web/tests/**`、`web/scripts/**`、`web/fixtures/**` 不部署，不纳入站点字节比对。Android 差异检查见[工程文档迁移](#工程文档迁移)与[开发指南](../android/item.md)。
 
 ## 8. 发布与验证范围
 
@@ -173,8 +171,8 @@ workflow_dispatch:
 |---|---|
 | 1. checkout **显式取这次 tag 的 commit**，并校验 `RELEASE_TAG` ↔ `release-manifest.sourceCommit` ↔ `HEAD` 三者一致 | `checkout.with.ref = inputs.tag`（dispatch）／`github.ref_name`（push）；`校验 tag ↔ HEAD ↔ 模式` 与 `校验产物清单 ↔ tag ↔ HEAD` 两步，不一致即 exit 1（在建 Pages/Release **之前**） |
 | 2. 新选项必须在**可 dispatch 的 ref** 上 | 先把本文件（及工作流）合进 `master` 再 dispatch；`push` 路径根本不读 `inputs`，所以**旧 tag/Release 不受影响** |
-| 3. 同一 tag 的两次 run：只有「显式 same-app + `dry_run=false` + 全 ready」能碰 Pages/Release/`latest` | ① 正常模式在**构建前的 preflight 就红**（「应用版本已有别的发布 tag ⇒ 这不是升版，请用 dispatch 选 same-app」），**不构建、不部署**；② 发布步骤的 `if` 同时要求 `push` 或（dispatch 且 `dry_run==false`）；③ 门在发布步骤**之前**，且结论不 ready 时**退出码非 0**；④ 两条 run 共用一个 `concurrency` 组（`cancel-in-progress: false`）⇒ 排队、不互相 cancel、不会同时写 `latest.json` |
-| 4. 两种模式各自真回归 | 正常模式的门**一字未改**（`app-version-bumped` / `apk-versioncode-bumped`）；same-app 用 `same-app-*` 的**替代正面断言**（相等而非递增） |
+| 3. 同版本 tag 只有显式选择 `same-app-content-refresh`、`dry_run=false` 且全部就绪才可发布 | 构建前与线上版本比较。同版本 tag 触发的普通升版会在这里失败。手动模式也必须符合线上版本条件。发布步骤核对触发方式和检查结果。并发组仍按 `github.ref` 设置，未覆盖不同 ref 的并发部署 |
+| 4. 两种模式各自回归 | 升版检查应用版本和版本码递增，同版本刷新检查相等。两者均须递增内容版本 |
 
 ### 10.3 Release 说明按模式换模板
 
@@ -193,11 +191,8 @@ workflow_dispatch:
 
 本模式文档一直写「APK 五门照旧真跑」，但那五门**没有被放进 same-app 的结论判据** ⇒
 只要不是 `FAIL`（例如 `apk-signing` 在缺 `apksigner` 时报 `WARN`），结论仍会写「就绪」并放行发布。
-2026-10-19 起：`apk-present` / `apk-builtin-same-source` / `apk-identity` / `apk-signing` 与
-`content-revision-stamped` 一起进 `sameAppGating`；某门**没出现在本次运行里**（如 `--live-only`）
-按 `SKIP` 算「没查」，不许被静默忽略。
-另：`debug` 变体在**两种模式**下都先判成演练口径（`ready=false, exit 0`）—— debug 签名过不了
-`apk-signing`，所以 debug 构建永远不许说出「可以按新 tag 建 Release」那句话。
+2026-10-19 起，APK 和内容修订检查加入同版本发布判定。现在两种模式统一要求所有适用项都通过。使用 `--live-only` 等导致检查缺席时，按未通过处理。
+没有失败项的 `debug` 演练退出码为 0，有失败项时为 1。两种情况下都是 `ready=false`。
 
 ### 10.5 验证范围
 

@@ -229,19 +229,26 @@ function nextContentRevision(base) {
 
 /**
  * 环境里交给本轮的「真·旧基底」：**已发布那一版**的 web/** 字节 ＋ 线上已发布的内容快照。
- * 由 release/lib/live.mjs 的 materializeBaselineForE2E() 准备（tag 里的字节 + 线上快照），
- * **不是**「新 main ＋ 20 首夹具」。没提供时本节**没跑**（不假装通过）。
+ * 发布检查用 readPublishedBaseline() 核对线上字节及对应 tag 后传入。
+ * 普通 PR 测试未提供基线时跳过这一节，发布检查缺基线时失败。
  */
 function readBaselineFromEnv() {
   const webDir = process.env.SUOFEI_BASELINE_WEB_DIR || null;
   const tag = process.env.SUOFEI_BASELINE_TAG || null;
   const contentVersion = process.env.SUOFEI_BASELINE_CONTENT_VERSION || null;
   const contentSha256 = process.env.SUOFEI_BASELINE_CONTENT_SHA || null;
-  if (!webDir || !tag || !contentVersion) return { ok: false, reason: '环境里没有 SUOFEI_BASELINE_*（旧基底没准备）' };
-  for (const rel of ['sw.js', 'app/config.js', 'app/main.js', 'content.json']) {
+  if (!webDir || !tag || !contentVersion || !contentSha256) return { ok: false, reason: '缺少旧站路径、tag、版本或摘要' };
+  const files = JSON.parse(process.env.SUOFEI_BASELINE_FILES ?? 'null');
+  if (!Array.isArray(files) || !files.includes('index.html') || !files.includes('sw.js') || !files.includes('app/config.js')) {
+    return { ok: false, reason: '缺少旧站部署清单' };
+  }
+  for (const rel of [...files, 'content.json']) {
+    if (typeof rel !== 'string' || !/^[\w.-]+(?:\/[\w.-]+)*$/.test(rel) || rel.split('/').includes('..')) {
+      return { ok: false, reason: '旧站清单包含非法路径' };
+    }
     if (!existsSync(resolve(webDir, rel))) return { ok: false, reason: '旧基底缺 ' + rel + '（' + webDir + '）' };
   }
-  return { ok: true, webDir: resolve(webDir), tag, contentVersion, contentSha256 };
+  return { ok: true, webDir: resolve(webDir), tag, contentVersion, contentSha256, files };
 }
 
 // ------------------------------------------------------------------ CDP 薄客户端
@@ -2378,19 +2385,10 @@ async function main() {
   await writeFile(resolve(artifactsDir, 'dom-dumps.txt'), domDump.join('\n\n'), 'utf8');
   console.log('\n产物：web/tests/artifacts/（截图 + dom-dumps.txt + deploy/ 各版本部署目录，均已 gitignore）');
 
-  // ---------------------------------------------------------------- 9. 同格式的内容刷新（真·旧基底）
-  //
-  // ⚠️ 2026-10-19 **前提变了**（「format 2 → 3」的旧前提已作废，不得再盲套）：
-  //   上一轮已发布的基底就是 **formatVersion 3**（22 首 / `2026.10.18.3`），本轮新内容**仍是 format 3**（23 首）。
-  //   所以这一节验的不再是「格式门过渡」，而是**同一个 app 版本、同一个格式、只换内容**这一种真实更新：
-  //   ① 两端的**资源身份**（contentVersion / sha256 / 缓存名里那一段修订）；
-  //   ② **成对发布**：新修订 ⇒ 新 sw.js 字节 ⇒ 新 cache；旧 cache 的字节**从头到尾没变**，接受之前用户仍读旧内容；
-  //   ③ **内容增量**：旧基底的诗一首不丢、首数不减、「唐诗三百首」的成员只增（旧成员次序保持为子序列）；
-  //   ④ 接受之后新内容真能渲染（全库 ${total} 首 ＋ 两个标签组），旧 cache 被 activate 删掉、只剩新那一对；
-  //   ⑤ **失败保旧**（半套部署装不上）与**离线可读**。
-  //   版本门（壳拒收不认得的格式）**仍然必须存在**，但它已经不是本轮的过渡特征 ⇒ 改用**合成字节**单独验（§9b/9c），
-  //   并且明确写清「那不是旧基底」。
-  section('9 同格式内容刷新：真·旧基底（已发布那一对字节，format 3）→ 本轮新内容（仍是 format 3）');
+  // 两种模式都用实际旧站验证缓存并存、接受更新、失败保旧和离线阅读。
+  // 本轮仍要求同一内容格式。§9b 用单独的合成数据验证不兼容格式。
+  const sameAppRefresh = process.env.SUOFEI_SAME_APP_REFRESH === '1';
+  section('9 线上旧站升级到候选站点（同一内容格式）');
   const sha256 = (text) => createHash('sha256').update(Buffer.from(String(text), 'utf8')).digest('hex');
   const readConstFrom = (text, name) => new RegExp(`(?:const|export const) ${name} = '([^']*)'`).exec(text)?.[1] ?? null;
   /** 版本号逐段比较（`YYYY.MM.DD.N` 与 `x.y.z` 都是逐段数值）。 */
@@ -2429,7 +2427,17 @@ async function main() {
 
     // ---- 9a 两端的格式身份与资源身份（纯字节证据，不碰浏览器）----
     eq('旧内容就是线上已发布的那一份（contentVersion == 环境声明）', oldDoc.contentVersion, baselineEnv.contentVersion);
-    if (baselineEnv.contentSha256) eq('旧内容字节就是线上快照（sha256 == 环境声明）', oldSha, baselineEnv.contentSha256);
+    eq('旧内容字节就是线上快照（sha256 == 环境声明）', oldSha, baselineEnv.contentSha256);
+    eq('旧站应用版本与修订对应已发布 tag', `v${oldAppVersion}+content-${oldRev}`, baselineEnv.tag);
+    eq('旧站修订与快照版本一致', oldRev, oldDoc.contentVersion);
+    eq('旧站 sw.js 与 config.js 应用版本一致', readConstFrom(oldSwText, 'APP_VERSION'), oldAppVersion);
+    if (sameAppRefresh) {
+      eq('同版本刷新保持应用版本', APP_VERSION, oldAppVersion);
+      check('同版本刷新确有新增作品', baseDoc.poems.length > oldDoc.poems.length,
+        dump({ old: oldDoc.poems.length, new: baseDoc.poems.length }));
+    } else {
+      check('应用升版时版本递增', revCmp(APP_VERSION, oldAppVersion) > 0, dump({ oldAppVersion, APP_VERSION }));
+    }
     // 格式身份：**不再假设旧基底是 2**（那条断言属于上一轮，已作废）——一律拿旧字节自己的声明互相核。
     eq('旧壳字节里写着自己支持的格式 == 旧内容自带的格式（不是「以为自己是别的」）', oldSupported, Number(oldDoc.formatVersion));
     eq('本轮壳与旧壳支持同一个格式版本（**本轮不做格式升版**；「format 2 → 3」是上一轮的事）',
@@ -2440,9 +2448,7 @@ async function main() {
       `${RESOURCE_CACHE_PREFIX}${oldAppVersion}+${oldRev}`);
     check('旧缓存名确实带修订段（`.26` 就是带修订发布的；「只由前缀＋应用版本组成」的旧断言已作废）',
       oldRev !== null && oldRev !== 'dev' && oldCacheName.endsWith('+' + oldRev), dump({ oldRev, oldCacheName }));
-    // ⚠ 2026-10-19：旧断言「两版首数**相同**」作废（本轮真的多了一首《望岳》）。
-    //   过渡的实质仍是格式身份（format 2 → 3、内容修订、壳字节、缓存名），首数差**不是**证据（这条不变）；
-    //   这里换成更硬的不变式：旧基底的诗**一首都没丢**，首数不减。
+    // 两种模式都保留已发布作品，只有同版本刷新要求增诗。
     const newIdSet = new Set(baseDoc.poems.map((p) => p.id));
     eq('旧基底里的每一首都还在新产物里（加诗不删诗）',
       oldDoc.poems.map((p) => p.id).filter((id) => !newIdSet.has(id)), []);
@@ -2459,10 +2465,11 @@ async function main() {
     const subseq = (sub, all) => { let i = 0; for (const x of all) if (x === sub[i]) i += 1; return i === sub.length; };
     check('旧成员次序在新 members 里保持为子序列（只增不改、不重排旧成员）',
       subseq(oldTang.members, newTangIds), dump({ oldMembers: oldTang.members, newMembers: newTangIds }));
-    // 2026-10-23 首次加入宋组。以该版为基线时，新增作品可以来自已有朝代。
-    // 按当前诗源核对每首的归组，同时保留新增作品、旧组次序和旧标签成员的限制。
-    check('相对已发布内容确有新增作品',
-      baseDoc.poems.length > oldDoc.poems.length, dump({ old: oldDoc.poems.length, new: baseDoc.poems.length }));
+    // 核对每个已发布标签的成员次序和朝代次序。
+    for (const group of oldDoc.tags) {
+      const members = baseDoc.tags.find((t) => t.id === group.id)?.members;
+      check(`保留「${group.id}」及旧成员次序`, Boolean(members && subseq(group.members, members)), dump({ group, members }));
+    }
     const oldDyn = oldDoc.dynasties ?? [];
     const newDyn = baseDoc.dynasties ?? [];
     const sourceFacts = readSourcePoemFacts();
@@ -2490,9 +2497,7 @@ async function main() {
     check('每个标签的 members 都不重复',
       baseTagGroups.every((t) => new Set(t.members).size === t.members.length),
       dump(baseTagGroups.map((t) => [t.id, t.members.length, new Set(t.members).size])));
-    // 本次实况层（真实数据，不是夹具；加/减标签时改的就是这里）
-    eq('本次实况：真实产物就是 2 个标签（古诗十九首 ／ 唐诗三百首）',
-      baseTagIds, ['古诗十九首', '唐诗三百首']);
+    eq('标签集合与诗源一致', [...baseTagIds].sort(), [...new Set(tagDecls.map((d) => d.tagId))].sort());
     check('本次实况：拼音序「古诗十九首」在「唐诗三百首」之前',
       baseTagIds.indexOf('古诗十九首') < baseTagIds.indexOf('唐诗三百首'), dump(baseTagIds));
     const gjss = baseTagGroups.find((t) => t.id === '古诗十九首');
@@ -2500,18 +2505,12 @@ async function main() {
     check('本次实况：古诗十九首与唐诗三百首都真在产物里', Boolean(gjss && tang300), dump(baseTagIds));
     eq('「古诗十九首」的成员数 == 19（第一版验收重点）', gjss.members.length, 19);
     eq('「古诗十九首」成员 id 不重复', new Set(gjss.members).size, gjss.members.length);
-    eq('「唐诗三百首」的成员数 == 源文里声明该标签的条数（2 首时代的写死断言已作废）',
-      tang300.members.length, sourceMembersOf('唐诗三百首').length);
-    eq('「唐诗三百首」的成员 == 源文声明按 orderInTag 升序（产物 == 源）',
-      tang300.members, sourceMembersOf('唐诗三百首'));
-    // 本次实况层（真实数据，不是夹具；诗目增删时改的就是这里）：
-    eq('本次实况：「唐诗三百首」就是望岳 → 梦李白其一 → 梦李白其二（次序依据见 items/content-and-sources/sources/wangyue-intake.md §4）',
-      tang300.members.map((id) => baseDoc.poems.find((p) => p.id === id)?.title),
-      ['望岳', '梦李白二首·其一', '梦李白二首·其二']);
-    eq('本次实况：三首的 orderInTag 是 1、2、3（members 次序的唯一依据）',
-      tang300.members.map((id) => (baseDoc.poems.find((p) => p.id === id)?.tags ?? [])
-        .filter((x) => x.id === '唐诗三百首').map((x) => x.orderInTag)),
-      [[1], [2], [3]]);
+    for (const group of baseTagGroups) {
+      eq(`「${group.id}」的成员顺序与诗源一致`, group.members, sourceMembersOf(group.id));
+      const orders = group.members.map((id) => baseDoc.poems.find((p) => p.id === id)?.tags.find((t) => t.id === group.id)?.orderInTag);
+      eq(`「${group.id}」的 orderInTag 与诗源一致`, orders,
+        tagDecls.filter((d) => d.tagId === group.id).map((d) => d.orderInTag).sort((a, b) => a - b));
+    }
     check('成员都是产物里真实存在的诗（引用闭合）',
       baseTagGroups.every((t) => t.members.every((id) => baseDoc.poems.some((p) => p.id === id))),
       dump(baseTagGroups.map((t) => t.members)));
@@ -2520,7 +2519,7 @@ async function main() {
         && baseTagGroups.every((t) => t.members.every((id) => (baseDoc.poems.find((p) => p.id === id)?.tags ?? [])
           .some((x) => x.id === t.id))),
       dump(baseTagGroups.map((t) => [t.id, t.members])));
-    check('新修订与已发布的 `.26` **不同**（相同则缓存名相同 ⇒ 旧 cache 会被 install 覆盖，成对切换失真）',
+    check('新修订与已发布修订不同',
       baseDoc.contentVersion !== baselineEnv.contentVersion,
       dump({ newRev: baseDoc.contentVersion, oldRev: baselineEnv.contentVersion }));
     check('新修订**晚于**已发布修订（逐段数值比较，不是「随便一个不同的值」）',
@@ -2528,11 +2527,6 @@ async function main() {
       dump({ newRev: baseDoc.contentVersion, oldRev: baselineEnv.contentVersion }));
     check('两侧缓存名不同（这是「装新 SW / 建新 cache」的前提）', newCacheName !== oldCacheName,
       dump({ oldCacheName, newCacheName }));
-    const missingDeploy = DEPLOY_FILES.filter((rel) => !existsSync(resolve(baselineEnv.webDir, rel)));
-    if (missingDeploy.length) {
-      check('旧基底目录里带着本次部署要用的全部文件（tag 里的 web/**）', false, dump(missingDeploy));
-      throw new Error(`旧基底目录缺文件：${missingDeploy.join(',')}（${baselineEnv.webDir}）`);
-    }
 
     // ---- 9b 版本门（**合成字节 + 本轮壳**，不是旧基底）：不认得的格式仍然受控拒收 ----
     // ⚠️ 为什么改成合成字节：本轮的真实过渡是**同格式**（已发布基底就是 format 3）⇒「新壳＋旧内容」与
@@ -2593,7 +2587,7 @@ async function main() {
 
     // ---- 9d 装**真·旧基底**：已发布那一对字节，一个字节都不改 ----
     const vOld = await makeDeploymentFromDir({
-      destDir: join(deployRoot, 'format2-published'), webDir: baselineEnv.webDir, contentText: oldText,
+      destDir: join(deployRoot, 'published'), webDir: baselineEnv.webDir, contentText: oldText, files: baselineEnv.files,
     });
     eq('旧基底的缓存名 == 线上那一个', vOld.cacheName, oldCacheName);
     console.log(`  旧站点：appVersion=${vOld.appVersion} 修订=${vOld.contentRevision} cache=${vOld.cacheName}`);
@@ -2617,7 +2611,7 @@ async function main() {
 
     // ---- 9e 成对发新版：本轮壳 ＋ v3 内容，修订 = 本轮 contentVersion ----
     const vNew = await makeDeployment({
-      destDir: join(deployRoot, 'format3-published'),
+      destDir: join(deployRoot, 'candidate'),
       appVersion: APP_VERSION, contentRevision: baseDoc.contentVersion, contentText: baseText,
     });
     eq('新部署的缓存名 == 前缀＋本轮应用版本＋本轮修订（期望值由这一对字节的常量算）',
@@ -2627,9 +2621,8 @@ async function main() {
     console.log(`  新站点：cache=${vNew.cacheName}（壳与内容同一次部署；修订 ${baseDoc.contentVersion} ≠ ${oldRev}）`);
     await redeploy(vNew.destDir);
     await reload();
-    // 旧壳不知道「修订」这回事，但它的更新检测是「有没有 waiting」，所以照样能发现这次发布。
     await waitFor(`Boolean(document.querySelector('[data-test="update-available"]'))`,
-      { label: '旧壳发现新版本（同 APP_VERSION、新修订、新格式）' });
+      { label: '旧站发现候选版本' });
     await waitForCacheEntry(vNew.cacheName, '/content.json', '新 cache 里的 content.json 就位');
     s = await summary();
     eq('接受前：旧用户读到的仍是已发布那一版内容', s.contentVersion, oldDoc.contentVersion);
@@ -2651,7 +2644,7 @@ async function main() {
     await waitForNewDocument(tokenSwitch, '点刷新后成对切换');
     await waitForIndexExpanded();
     s = await summary();
-    eq('切换后：应用版本仍是同一个（本轮换的是格式/内容修订，不是 APP_VERSION）', s.appVersion, APP_VERSION);
+    eq('切换后：应用版本与候选站点一致', s.appVersion, APP_VERSION);
     eq('切换后：内容版本 = 本轮产物', s.contentVersion, baseDoc.contentVersion);
     eq('切换后：客户端认的格式版本 = 本轮产物那一个', s.formatVersion, Number(baseDoc.formatVersion));
     eq('切换后：首数 == 本轮产物首数', s.poems, baseDoc.poems.length);
@@ -2678,16 +2671,16 @@ async function main() {
     eq('v3 标签 tab：没有任何计数元素（与采纳锚一致）', v3TagsView.counts, 0);
     eq('标签页的**组头数 == 产物里非空标签数**（两个标签就是两个组头，不是写死的 1 个）',
       v3TagsView.heads, baseTagGroups.length);
-    await evaluate(`document.querySelector('[data-test="tag-group-title"]').click(); true`);
+    await evaluate(`document.querySelector('[data-test="tag-group"][data-tag-id="古诗十九首"] [data-test="tag-group-title"]').click(); true`);
     // ⚠ 按**组**取行（收起组的行还在 DOM 里，只是不可见 —— 只有一个标签时这个细节看不出来）
     const v3TagRows = await evaluate(`(() => {
-      const g = document.querySelector('[data-test="tag-group"][data-tag-id=' + ${JSON.stringify(JSON.stringify(baseTagGroups[0].id))} + ']');
+      const g = document.querySelector('[data-test="tag-group"][data-tag-id="古诗十九首"]');
       return [...g.querySelectorAll('[data-test="poem-row"]')].filter((r) => r.offsetParent !== null).map((r) => r.dataset.poemId);
     })()`);
     eq('「古诗十九首」展开后的行顺序 == 产物 members 顺序', v3TagRows, gjss.members);
     eq(`「古诗十九首」展开后就是 19 行（不是全库 ${total} 首：标签只收带该标签的诗）`, v3TagRows.length, 19);
     eq('别的组收起时，它的行不可见（标签只收带该标签的诗，不是把整库倒出来）',
-      await evaluate(`[...document.querySelectorAll('[data-test="tag-group"]:not([data-tag-id=' + ${JSON.stringify(JSON.stringify(baseTagGroups[0].id))} + ']) [data-test="poem-row"]')].filter((r) => r.offsetParent !== null).length`),
+      await evaluate(`[...document.querySelectorAll('[data-test="tag-group"]:not([data-tag-id="古诗十九首"]) [data-test="poem-row"]')].filter((r) => r.offsetParent !== null).length`),
       0);
     await screenshot('s9-5-tags-19-members.png');
 
@@ -2701,11 +2694,9 @@ async function main() {
       + `.map((r) => ({ id: r.dataset.poemId, title: r.querySelector('.poem-row-title').textContent }))`);
     eq('「唐诗三百首」展开后的行数 == 产物 members 数（不再写死「两行」）',
       tangRows.map((r) => r.id), tang300.members);
-    eq('「唐诗三百首」各行的题名 == 产物里这些 id 的题名（本次实况：望岳 → 梦李白其一 → 梦李白其二）',
+    eq('「唐诗三百首」各行的题名与产物一致',
       tangRows.map((r) => r.title),
       tang300.members.map((id) => baseDoc.poems.find((p) => p.id === id)?.title));
-    eq('本次实况：三行的题名确实是 望岳 → 其一 → 其二',
-      tangRows.map((r) => r.title), ['望岳', '梦李白二首·其一', '梦李白二首·其二']);
     eq('「唐诗三百首」展开不影响另一组：古诗十九首仍展开、行数仍是它的 members 数',
       await evaluate(`(() => {
         const g = document.querySelector('[data-test="tag-group"][data-tag-id="古诗十九首"]');

@@ -30,16 +30,10 @@ import { spawnSync } from 'node:child_process';
 import * as A from './artifacts.mjs';
 import { gradlewCommand, prepareAndroidWorkDir, readUnitTestCounts } from './android-work.mjs';
 import {
-  SHELL_STAMP_FILES, pickPreviousReleaseBaseline, pickSameAppBaseline,
-  readAppVersionConstant, readContentRevision, stampContentRevision,
-} from './content-refresh.mjs';
-import { downloadLiveContentFile } from './live-version.mjs';
-import {
   REPO_ROOT,
   copyTree,
   display,
   exists,
-  git,
   rmrf,
   runCaptureFull,
   sha256File,
@@ -236,135 +230,8 @@ function prepareE2ERoot({ outDir, distFile }) {
   return root;
 }
 
-/**
- * 把**真正已发布的那份旧基底**摆到镜像根里，供 E 的 e2e 做「旧 → 新」的更新链验证。
- *
- * 为何必须这样（负责人 2026-10-16 明确要求）：「旧侧必须是**已发布的那份字节**，
- * 不是新 main ＋ 20 首夹具」。所以这里取的是：
- *   · 壳：**旧发布 tag** 的 `web/**`（`git show <tag>:web/<file>`，逐字节）；
- *   · 内容：**线上那份已发布的内容快照** `content/<版本>/content.json`（不重编、不代替）。
- * 拿不到就如实返回失败原因（**不造一个“看起来像旧版”的代替品**）。
- */
-function materializeBaselineForE2E({ root, outDir }) {
-  try {
-    // ── 0. 调用方**已经把旧基底摆好了**（本次 0.1.4 的发布演练就是这样跑的）──────────
-    // 为什么要先看环境：旧逻辑只走「自己找同 app 版本的旧 tag」，于是
-    //   ① 升版发布（0.1.4 的基底是 0.1.3）**永远找不到**基线；
-    //   ② 就算调用方自己把 SUOFEI_BASELINE_* 传进来了、e2e 真的验过了，
-    //      回执里仍写着「旧基底未提供 —— 更新链没验」（**谎报**，比不验更坏）。
-    const fromEnv = ['SUOFEI_BASELINE_WEB_DIR', 'SUOFEI_BASELINE_TAG', 'SUOFEI_BASELINE_CONTENT_VERSION']
-      .map((k) => process.env[k]);
-    if (fromEnv.every((v) => typeof v === 'string' && v.trim() !== '')) {
-      const [webDirIn, tag, contentVersion] = fromEnv;
-      const need = ['sw.js', 'app/config.js', 'app/main.js', 'content.json'];
-      const missing = need.filter((rel) => !exists(path.join(webDirIn, rel)));
-      if (missing.length === 0) {
-        return {
-          ok: true,
-          env: {},   // 已经在 process.env 里，子进程本就会继承
-          tag,
-          contentVersion,
-          contentSha256: process.env.SUOFEI_BASELINE_CONTENT_SHA || null,
-          detail: '旧基底 = **调用方环境提供**（SUOFEI_BASELINE_*）：tag ' + tag + ' ＋ 内容 ' + contentVersion,
-        };
-      }
-      return {
-        ok: false,
-        reason: '调用方给的 SUOFEI_BASELINE_WEB_DIR 缺 ' + missing.join('/') + '（' + webDirIn + '）',
-        env: {},
-      };
-    }
-
-    const cfgText = fs.readFileSync(path.join(A.webDir(outDir), 'app/config.js'), 'utf8');
-    const appVersion = /APP_VERSION\s*=\s*'([^']+)'/.exec(cfgText)?.[1] ?? null;
-    if (!appVersion) return { ok: false, reason: '读不到本次产物的 APP_VERSION', env: {} };
-    let currentTag = null;
-    try {
-      currentTag = JSON.parse(fs.readFileSync(A.manifestPath(outDir), 'utf8'))?.releaseTag?.name ?? null;
-    } catch {
-      /* 旧产物可能没有 manifest；不影响基线挑选 */
-    }
-    const tagOutput = git(['tag', '-l']) ?? '';
-    // 先找**同 app 版本**的旧发布（同版本内容刷新路径），找不到再退到**上一版发布**（升版路径）。
-    // ⚠ 不允许「找不到就算」：那样 format 过渡就没人验，而回执只会说“没验”——门形同不存在。
-    const sameApp = pickSameAppBaseline({ appVersion, tagOutput, currentTag });
-    const previous = sameApp ? null : pickPreviousReleaseBaseline({ tagOutput, excludeTag: currentTag });
-    const baseline = sameApp ?? previous;
-    if (!baseline) {
-      return {
-        ok: false,
-        reason: 'git tag -l 里既没有同应用版本（v' + appVersion + '+content-*）的旧发布 tag，也没有任何更早的发布 tag',
-        env: {},
-      };
-    }
-    const kind = sameApp ? '同应用版本的旧发布' : '上一版发布（升版基线）';
-    const files = findE2EDeployFiles();
-    if (!files || files.length === 0) return { ok: false, reason: '读不到 E 线的 DEPLOY_FILES', env: {} };
-
-    const webDir = path.join(root, 'baseline-web');
-    fs.mkdirSync(webDir, { recursive: true });
-    for (const rel of files) {
-      const dest = path.join(webDir, rel);
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      // ⚠ 不能走 git()（它是 utf8 字符串）：图标是 PNG，必须取**原始字节**。
-      const r = spawnSync('git', ['show', baseline.tag + ':web/' + rel], { maxBuffer: 1 << 28 });
-      if (r.status !== 0 || !r.stdout) {
-        return { ok: false, reason: 'tag ' + baseline.tag + ' 里读不到 web/' + rel + '（git show 退出码 ' + r.status + '）', env: {} };
-      }
-      fs.writeFileSync(dest, r.stdout);
-    }
-    // ⚠ **tag 里的壳是仓库态（CONTENT_REVISION='dev'），线上那一份是发布构建盖过章的**。
-    //   不盖章就会得到「旧缓存名 pc-resources-<版本>+dev」这个线上从来不存在的值，
-    //   e2e 里「旧缓存名带修订段」那条会红（红得对，但红在旧基底摆错，不是产物问题）。
-    //   盖的就是发布构建同一个函数，且断言它**不动** APP_VERSION。
-    const stampNote = [];
-    for (const rel of SHELL_STAMP_FILES) {
-      const file = path.join(webDir, rel);
-      if (!exists(file)) return { ok: false, reason: '旧基底缺 ' + rel + '（' + webDir + '）', env: {} };
-      const before = fs.readFileSync(file, 'utf8');
-      const appBefore = readAppVersionConstant(before);
-      const stamped = stampContentRevision(before, baseline.contentVersion, 'baseline ' + rel);
-      fs.writeFileSync(file, stamped.text, 'utf8');
-      const after = fs.readFileSync(file, 'utf8');
-      if (readContentRevision(after) !== baseline.contentVersion) {
-        return { ok: false, reason: '旧基底 ' + rel + ' 盖章后读回不一致', env: {} };
-      }
-      if (readAppVersionConstant(after) !== appBefore) {
-        return { ok: false, reason: '旧基底 ' + rel + ' 盖章把 APP_VERSION 也改了', env: {} };
-      }
-      stampNote.push(rel + ' ' + (stamped.previous ?? '?') + '→' + baseline.contentVersion);
-    }
-    const contentFile = path.join(webDir, 'content.json');
-    const dl = downloadLiveContentFile({ contentVersion: baseline.contentVersion, dest: contentFile });
-    if (!dl.ok) {
-      return {
-        ok: false,
-        reason: '取不到线上已发布的旧内容快照 ' + baseline.contentVersion + '：' + dl.error
-          + ' —— 旧侧必须是用户真正收到的那份字节；没它就不做更新链验证，不拿仓库副本充数',
-        env: {},
-      };
-    }
-    const env = {
-      SUOFEI_BASELINE_WEB_DIR: webDir,
-      SUOFEI_BASELINE_TAG: baseline.tag,
-      SUOFEI_BASELINE_CONTENT_VERSION: baseline.contentVersion,
-      SUOFEI_BASELINE_CONTENT_SHA: dl.sha256,
-    };
-    return {
-      ok: true,
-      env,
-      tag: baseline.tag,
-      contentVersion: baseline.contentVersion,
-      contentSha256: dl.sha256,
-      detail: '旧基底（' + kind + '）= tag ' + baseline.tag + ' 的 web/**（壳按发布口径盖章：' + stampNote.join('、') + '）'
-        + ' ＋ 线上 content/' + baseline.contentVersion + '/content.json（sha256 ' + dl.sha256.slice(0, 16) + '…，' + dl.bytes + ' 字节）',
-    };
-  } catch (err) {
-    return { ok: false, reason: '准备旧基底时异常：' + err.message, env: {} };
-  }
-}
-
-export function runWebE2E({ outDir: outDirIn, requireBaseline = false } = {}) {
+export function runWebE2E({ outDir: outDirIn, baseline, sameAppRefresh } = {}) {
+  if (!baseline) return { status: 'FAIL', detail: '缺少已核验的线上基线，无法验证旧站升级' };
   // 统一成绝对路径：下面会给子进程设 cwd，相对路径会跟 cwd 叠成两层。
   const outDir = path.resolve(outDirIn);
   const distFile = A.distPath(outDir);
@@ -385,14 +252,6 @@ export function runWebE2E({ outDir: outDirIn, requireBaseline = false } = {}) {
     root = prepareE2ERoot({ outDir, distFile });
   } catch (err) {
     return { status: 'FAIL', detail: `准备被测站点失败：${err.message}` };
-  }
-  // 旧基底（真正已发布的那份字节）：没有它就没有「旧 → 新」的更新链验证。
-  const baseline = materializeBaselineForE2E({ root, outDir });
-  if (!baseline.ok && requireBaseline) {
-    return {
-      status: 'FAIL',
-      detail: '旧基底取不到 ⇒ **更新链没验**（本模式要求验）：' + baseline.reason,
-    };
   }
 
   // ★ 接缝预检（把 E 需要的**仓库级**文件对清楚；缺了必须红，不许跳过）
@@ -462,7 +321,13 @@ export function runWebE2E({ outDir: outDirIn, requireBaseline = false } = {}) {
       TEST_PORT: String(ports.port),
       TEST_DEBUG_PORT: String(ports.debugPort),
       ...envOverrides,
-      ...baseline.env,
+      SUOFEI_REQUIRE_BASELINE: '1',
+      SUOFEI_BASELINE_WEB_DIR: baseline.webDir,
+      SUOFEI_BASELINE_FILES: JSON.stringify(baseline.files),
+      SUOFEI_BASELINE_TAG: baseline.tag,
+      SUOFEI_BASELINE_CONTENT_VERSION: baseline.contentVersion,
+      SUOFEI_BASELINE_CONTENT_SHA: baseline.sha256,
+      SUOFEI_SAME_APP_REFRESH: sameAppRefresh ? '1' : '0',
     },
     logFile,
     tailLines: 12,
@@ -498,60 +363,29 @@ export function runWebE2E({ outDir: outDirIn, requireBaseline = false } = {}) {
         `e2e 真跑了并失败：通过 ${pass} / ${total}（退出码 ${r.status}，${r.seconds.toFixed(0)}s，${portNote}）\n` +
         // 旧基底这一行**成功/失败两条路都打**：只在成功路打的话，「旧基底没准备好」这种失败
         // 就只在 e2e 尾部里露一句，check-ready 这里看不到原因（2026-10-18 真踩到）。
-        `  旧基底：${baseline.ok ? baseline.detail : `**没提供**（${baseline.reason}）⇒ 「旧→新」更新链没验`}\n` +
+        `  旧基底：${baseline.detail}\n` +
         (failed.length ? `失败项（原样，含实际/期望值）：\n${failed.map((f, i) => `  - ${f}${details[i] ? `\n      ${details[i]}` : ''}`).join('\n')}` : '') +
         `\n这算红，不算通过。负责人已确认 E 的 e2e 在本机负载高时有**偶发时序敏感失败**；` +
         `若你怀疑就是那类偶发，请对照上面的失败点重跑 \`node release/check-ready.mjs --live-only\` 再定。` +
         `\n完整输出：${display(logFile)}`,
     };
   }
-  // 事后核对（机械地查**产物**，不 grep E 的日志文本：它改了断言我这边不能假红）：
-  //   E 的 harness 会把每个版本真发到 web/tests/artifacts/deploy/<name>/（v1 = 本次发布）。
-  //   所以「被测站点就是我的构建产物」可以被直接量出来：站点 v1 的 content.json 必须与我的 dist 同一字节，
-  //   站点文件（index.html/sw.js/app/*）必须与 out/web 一致（APP_VERSION 一行允许被 harness 改成同一个值）。
+  // 按字节核对普通测试和真实升级用到的三个站点，包括二进制图标与版本常量。
   const problems = [];
-  const deployDir = path.join(root, 'web/tests/artifacts/deploy/v1');
-  // 两个版本常量都要归一化：E 的 harness 会按部署改写它们（v1 是原值，v2/v3 是派生值）。
-  const stripAppVersion = (text) => text
-    .replace(/APP_VERSION\s*=\s*'[^']*'/g, "APP_VERSION = '<v>'")
-    .replace(/CONTENT_REVISION\s*=\s*'[^']*'/g, "CONTENT_REVISION = '<rev>'");
-  const deployFiles = findE2EDeployFiles() ?? ['index.html', 'styles.css', 'manifest.json', 'sw.js', 'app/config.js', 'app/content.js', 'app/main.js', 'app/render.js'];
-  let servedVersion = null;
-  if (!exists(deployDir)) {
-    problems.push(`找不到 E 的部署产物目录 ${display(deployDir)} —— 站点目录结构可能变了，无法核对「被测站点＝out/web」`);
-  } else {
-    const servedContent = path.join(deployDir, A.WEB_CONTENT_NAME);
-    if (!exists(servedContent)) problems.push(`被测站点目录里没有 content.json`);
-    else if (sha256File(servedContent) !== distSha) {
-      problems.push(`被测站点的 content.json 不是本次产物：${sha256File(servedContent)} ≠ ${distSha}`);
+  const deployFiles = findE2EDeployFiles();
+  if (!deployFiles) return { status: 'FAIL', detail: '无法核对候选站点的部署清单' };
+  for (const [name, dir, files, digest] of [
+    ['v1', A.webDir(outDir), deployFiles, distSha],
+    ['published', baseline.webDir, baseline.files, baseline.sha256],
+    ['candidate', A.webDir(outDir), deployFiles, distSha],
+  ]) {
+    const deployed = path.join(root, 'web/tests/artifacts/deploy', name);
+    for (const rel of [...files, A.WEB_CONTENT_NAME]) {
+      const actual = path.join(deployed, rel);
+      const source = path.join(dir, rel);
+      const expected = rel === A.WEB_CONTENT_NAME ? digest : exists(source) && sha256File(source);
+      if (!exists(actual) || sha256File(actual) !== expected) problems.push(`${name}/${rel} 缺失或与核验过的字节不同`);
     }
-    for (const rel of deployFiles) {
-      const a = path.join(deployDir, rel);
-      const b = path.join(A.webDir(outDir), rel);
-      if (!exists(a)) {
-        problems.push(`被测站点目录里缺 ${rel}`);
-        continue;
-      }
-      if (!exists(b)) continue; // out/web 里没有、它自己加的（如 v2 用的夹具）→ 不归本项管
-      const same = fs.readFileSync(a, 'utf8') === fs.readFileSync(b, 'utf8');
-      const sameModuloVersion = stripAppVersion(fs.readFileSync(a, 'utf8')) === stripAppVersion(fs.readFileSync(b, 'utf8'));
-      if (!same && !sameModuloVersion) problems.push(`被测站点里的 ${rel} 与 out/web 不同（也不是只差 APP_VERSION）`);
-      if (/(?:app\/config|sw)\.js$/.test(rel)) servedVersion ??= /APP_VERSION\s*=\s*'([^']+)'/.exec(fs.readFileSync(a, 'utf8'))?.[1] ?? null;
-    }
-  }
-  // 被测站点的版本必须就是**我构建出来的那一版**（不是别人顺手改的值）
-  const builtVersion = /APP_VERSION\s*=\s*'([^']+)'/.exec(fs.readFileSync(path.join(A.webDir(outDir), 'app/config.js'), 'utf8'))?.[1] ?? null;
-  const builtRevision = /CONTENT_REVISION\s*=\s*'([^']+)'/.exec(fs.readFileSync(path.join(A.webDir(outDir), 'app/config.js'), 'utf8'))?.[1] ?? null;
-  const servedRevision = (() => {
-    if (!exists(deployDir)) return null;
-    const text = fs.readFileSync(path.join(deployDir, 'app/config.js'), 'utf8');
-    return /CONTENT_REVISION\s*=\s*'([^']+)'/.exec(text)?.[1] ?? null;
-  })();
-  if (servedVersion && builtVersion && servedVersion !== builtVersion) {
-    problems.push(`被测站点的 APP_VERSION=${servedVersion} ≠ out/web 里的 ${builtVersion} —— 测的不是我这一版`);
-  }
-  if (servedRevision !== builtRevision) {
-    problems.push('被测站点的 CONTENT_REVISION=' + servedRevision + ' ≠ out/web 里的 ' + builtRevision + ' —— 内容修订不是本次建的值');
   }
   if (problems.length) {
     return { status: 'FAIL', detail: `e2e 通过了（${pass}/${total}），但「被测站点是本次产物」这件事不成立：\n${problems.map((p) => `  - ${p}`).join('\n')}` };
@@ -561,10 +395,10 @@ export function runWebE2E({ outDir: outDirIn, requireBaseline = false } = {}) {
     meta: { passed: Number(pass), total: Number(total) },
     detail:
       `通过 ${pass} / ${total}（${r.seconds.toFixed(0)}s，真 Chromium，${portNote}）\n` +
-      `  基座 = out/dist/content.json（sha256 ${distSha.slice(0, 16)}…），站点载荷 = out/web（APP_VERSION=${builtVersion}，内容修订=${builtRevision}），仓库 web/content.json 未参与\n` +
-      (baseline.ok ? `  ${baseline.detail}` + `\n` : `  ⚠ 旧基底未提供（${baseline.reason}）—— 「旧→新」更新链**没验**` + `\n`) +
+      `  候选内容 sha256=${distSha}，站点载荷来自 out/web\n` +
+      `  ${baseline.detail}\n` +
       (envNotes.length ? `  接缝：${envNotes.join('；')}（镜像根故意不带 schema/，仓库级唯一来源指回仓库）\n` : '') +
-      `  机械核对：E 发的 v1 目录里 content.json 与 dist 逐字节相同；index.html/sw.js/app/* 与 out/web 一致\n` +
+      `  已逐文件核对 v1、published 与 candidate 的站点资源及内容\n` +
       `  完整输出：${display(logFile)}`,
   };
 }

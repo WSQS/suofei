@@ -5,8 +5,8 @@
 //   node release/check-ready.mjs --out release/out
 //   node release/check-ready.mjs --json
 //
-// 退出码：0 = 全绿（允许推进「最新版」，即 tag/Release 指向这一版）
-//         1 = 有红项（**禁止推进**；旧版仍然可下载、可读）
+// 退出码：0 = 正式检查全绿，或 debug 演练无红项（仅前者 ready=true）
+//         1 = 有红项或正式检查不完整
 //         2 = 用法错误
 //
 // 设计原则：
@@ -24,14 +24,14 @@ import { fileURLToPath } from 'node:url';
 
 import * as A from './lib/artifacts.mjs';
 import { REPO_ROOT, display, exists, git, listTop, runCapture, sha256 } from './lib/util.mjs';
-import { RELEASE_VERSION_RE } from './lib/version-source.mjs';
+import { parseReleaseTag, RELEASE_VERSION_RE } from './lib/version-source.mjs';
 import { compareContentVersion } from '../tools/lib/version.mjs';
 import { LIVE_CHECK_IDS, findE2EDeployFiles, runAndroidUnitTests, runMarkdownConformance, runWebE2E } from './lib/live.mjs';
-import { downloadLiveContentFile, readLiveAppVersion } from './lib/live-version.mjs';
+import { appVersionIncreased, readPublishedBaseline } from './lib/published-baseline.mjs';
 import { decideReadiness } from './lib/readiness.mjs';
 import {
-  checkSwCacheNameShape, classifyAndroidChanges, classifyWebChanges, compareAgainstBaselines, diffPublishedPoems, parseChangedPaths,
-  pickSameAppBaseline, readAppVersionConstant, readContentRevision,
+  checkSwCacheNameShape, classifyAndroidChanges, diffPublishedPoems, checkSameAppWeb,
+  SAME_APP_MODE, readAppVersionConstant, readContentRevision,
 } from './lib/content-refresh.mjs';
 import { decideSigning } from './lib/apksigner.mjs';
 import { listZipEntries, readZipEntry } from './lib/zip.mjs';
@@ -39,8 +39,8 @@ import { listZipEntries, readZipEntry } from './lib/zip.mjs';
 const USAGE = `用法：node release/check-ready.mjs [选项]
 
   --out <dir>   产物目录，默认 ${A.OUT_DEFAULT}
-  --skip-live   不跑两个「真跑」门（Web e2e、Android 单测）—— 它们会标黄，不会当成通过
-  --live-only   只跑那两个「真跑」门（迭代时用，跳过静态检查）
+  --skip-live   跳过 Web e2e、Android 单测和 Markdown 对照，仍联网核对旧站
+  --live-only   只核验基线和运行上述三项测试。两种局部检查均不能证明正式发布就绪
   --same-app-content-refresh   **同 app 版本的内容刷新**（2026-10-16 用户拍板）：
                             · **APK 五门照旧真跑**（本次确实产出 APK，只是同版本号重打包）；
                             · 不做 app-version-bumped / apk-versioncode-bumped（那两条的前提是“号要递增”），
@@ -98,11 +98,9 @@ const skip = (msg) => {
   throw new CheckSkipped(msg);
 };
 
-/** 检查注册表：每条都应该能单独说出「查了什么、依据是什么」。
- *  needs 是**前置上下文键**：前置没就绪时本项报「跳过」，而不是抛出一串栈
- *  —— 一个红项不应该把后面一串无关检查全部带崩（那样人读不出真正的问题在哪）。 */
+// 各检查所需的前置数据在 PREREQUISITES 中集中声明。
 const CHECKS = [];
-const check = (id, title, fn, needs = []) => CHECKS.push({ id, title, fn, needs });
+const check = (id, title, fn) => CHECKS.push({ id, title, fn });
 
 /** 每条检查依赖的前置上下文键（由前面的检查写入）。
  *  集中放的理由：前置没就绪时**跳过**并说清「本项没查」，而不是让一个红项把后面十几条
@@ -120,19 +118,21 @@ const PREREQUISITES = {
   'dist-sha256': ['dist', 'manifest'],
   'web-same-source': ['dist'],
   'app-version-agree': ['manifest'],
-  'app-version-bumped': ['manifest'],
-  'android-manifest': ['dist'],
+  'published-baseline': ['manifest'],
+  'app-version-bumped': ['manifest', 'baseline'],
+  'apk-versioncode-bumped': ['manifest', 'baseline'],
+  'android-manifest': ['dist', 'manifest'],
   'apk-present': ['manifest'],
   'apk-builtin-same-source': ['apkBuf', 'dist'],
   'apk-identity': ['apkFile', 'manifest'],
   'apk-signing': ['apkFile', 'manifest'],
   'content-revision-stamped': ['manifest'],
-  'same-app-baseline-tag': ['manifest'],
-  'same-app-app-version-unchanged': ['manifest'],
-  'same-app-version-code-unchanged': ['manifest'],
-  'same-app-android-source-identical': ['manifest'],
-  'same-app-web-source-scope': ['manifest'],
-  'same-app-content-delta': ['dist', 'manifest'],
+  'same-app-app-version-unchanged': ['manifest', 'baseline'],
+  'same-app-version-code-unchanged': ['manifest', 'baseline'],
+  'same-app-android-source-identical': ['baseline'],
+  'same-app-web-source-scope': ['baseline'],
+  'published-content-delta': ['dist', 'baseline'],
+  'published-content-bumped': ['dist', 'baseline'],
 };
 
 // ─────────────────────────── 检查项 ───────────────────────────
@@ -162,6 +162,11 @@ check('manifest', '本次发布的清单可读且字段齐', (c) => {
   const required = ['contentVersion', 'formatVersion', 'poemCount', 'bytes', 'sha256', 'artifacts', 'app'];
   const missing = required.filter((k) => doc[k] === undefined || doc[k] === null);
   if (missing.length) fail(`清单缺字段：${missing.join(', ')}`);
+  const expectedMode = c.sameAppRefresh ? SAME_APP_MODE : 'full';
+  if (doc.mode !== expectedMode) fail(`构建模式 ${doc.mode} 与检查模式 ${expectedMode} 不一致`);
+  if (!['debug', 'release'].includes(doc.app.androidVariant)) fail('清单缺少有效的 Android 构建变体');
+  if (doc.apk && doc.apk.buildType !== doc.app.androidVariant) fail('APK 与清单的 Android 构建变体不一致');
+  if (!Number.isSafeInteger(doc.app.versionCode) || doc.app.versionCode < 1) fail('清单 versionCode 无效');
   return `contentVersion=${doc.contentVersion} previousVersion=${doc.previousVersion ?? '（无）'} sourceCommit=${doc.sourceCommitShort ?? '?'}`;
 });
 
@@ -325,93 +330,40 @@ check('web-required-files', '部署契约：必需文件都在部署目录里（
   return `${required.join(', ')}${theirs ? '（取自 E 线的 DEPLOY_FILES）' : '（读不到 E 的部署清单，退回本地白名单）'}`;
 });
 
-check('app-version-agree', '站点版本 APP_VERSION 确实写进了两处（config.js 与 sw.js），且与 tag 一致', (c) => {
-  // 只读这一个**契约常量**（E 的 web/README 与 tests/lib/deploy.mjs 都写明「两处都要改」）。
-  // 刻意**不读** sw.js 的数组/缓存名等内部结构：那是 E 的内部实现，改了不该让我假红。
+check('app-version-agree', '核对 Web、Android 和 tag 的应用版本与发布锚点', checkAppVersion);
+export function checkAppVersion(c) {
+  const { app, releaseTag, contentVersion } = c.manifest;
   const dir = A.webDir(c.outDir);
-  const read = (rel) => {
-    const f = path.join(dir, rel);
-    if (!exists(f)) fail(`缺 ${display(f)}`);
-    const v = /APP_VERSION\s*=\s*'([^']+)'/.exec(fs.readFileSync(f, 'utf8'))?.[1] ?? null;
-    if (!v) fail(`从 ${display(f)} 里读不到 APP_VERSION —— 它是发布的契约常量，读不到就必须人工对齐`);
-    return v;
-  };
-  const cfg = read('app/config.js');
-  const sw = read('sw.js');
-  if (cfg !== sw) {
-    fail(
-      `APP_VERSION 两处不一致：web/app/config.js=${cfg} / web/sw.js=${sw}\n` +
-        '   （它是站点缓存的版本键：内容与壳在同一个 cache 成对切换，两处必须同时改；不一致 = 站点更新机制坏）',
-    );
+  const cfg = readAppVersionConstant(fs.readFileSync(path.join(dir, 'app/config.js'), 'utf8'));
+  const sw = readAppVersionConstant(fs.readFileSync(path.join(dir, 'sw.js'), 'utf8'));
+  if (!cfg || !/^\d+(?:\.\d+)*$/.test(cfg) || cfg !== sw || cfg !== app.webAppVersion
+      || cfg !== app.webSwAppVersion || cfg !== app.versionName) {
+    fail(`应用版本不一致或无效，config.js=${cfg}，sw.js=${sw}，清单 Web=${app.webAppVersion}/${app.webSwAppVersion}，Android=${app.versionName}`);
   }
-  const tagApp = c.manifest.app?.tagAppVersion ?? null;
-  if (tagApp && tagApp !== cfg) {
-    fail(`tag 里的应用版本 ${tagApp} ≠ 代码里的 APP_VERSION ${cfg} —— 发布锚点与代码不一致（改代码或改 tag）`);
+  if (releaseTag?.name || app.androidVariant === 'release' || c.sameAppRefresh) {
+    const parsed = parseReleaseTag(releaseTag?.name);
+    if (!releaseTag?.isReleaseAnchor || parsed?.appVersion !== cfg || parsed.contentVersion !== contentVersion
+        || releaseTag.appVersion !== cfg || app.tagAppVersion !== cfg) {
+      fail(`tag ${releaseTag?.name} 与应用 ${cfg}、内容 ${contentVersion} 或构建清单不一致`);
+    }
   }
-  return `config.js = sw.js = ${cfg}${tagApp ? `，与 tag ${tagApp} 一致` : '（本次没给 tag：本地演练；正式发布以 tag 为准）'}`;
-  // （旧门一字未改：上面四条断言都在。下面只是**追加**内容修订的对账 —— 少了它，
-  //  「同 app 版本重发内容」时缓存名不变、浏览器根本不装新 SW，而所有旧门都还是绿的。）
-  const rev = (rel) => readContentRevision(fs.readFileSync(path.join(dir, rel), 'utf8'));
-  const cfgRev = rev('app/config.js');
-  const swRev = rev('sw.js');
-  if (!cfgRev || !swRev) {
-    fail(
-      `读不到 CONTENT_REVISION（config.js=${JSON.stringify(cfgRev)} / sw.js=${JSON.stringify(swRev)}）——\n`
-      + '   发布构建应当把它盖章为本次 contentVersion；读不到说明没盖章，站点缓存名不会随内容变。',
-    );
+  return `Web 与 Android 应用版本 ${cfg}，${releaseTag?.name ?? '本地演练'}`;
+}
+
+check('published-baseline', '核对线上 Web、Android 更新清单、快照及对应发布 tag', async (c) => {
+  try {
+    c.baseline = await readPublishedBaseline({ outDir: c.outDir, rehearsal: c.manifest.app.androidVariant === 'debug' });
+    return c.baseline.detail;
+  } catch (e) {
+    fail(`无法确认当前已发布版本，${e.message}`);
   }
-  if (cfgRev !== swRev) fail(`CONTENT_REVISION 两处不一致：config.js=${cfgRev} / sw.js=${swRev}（缓存名由两处共同决定）`);
-  if (cfgRev !== c.manifest.contentVersion) {
-    fail(
-      `盖在站点里的内容修订 ${cfgRev} ≠ 本次 contentVersion ${c.manifest.contentVersion}\n`
-      + '   盖章必须就是这次发布的内容版本，否则缓存名里写着另一个版本的号，排查时必然误导。',
-    );
-  }
-  const shape = checkSwCacheNameShape(fs.readFileSync(path.join(dir, 'sw.js'), 'utf8'));
-  if (!shape.ok) fail(`sw.js 的缓存名没有同时带应用版本与内容修订：${shape.detail}`);
-  const prefix = /CACHE_PREFIX\s*=\s*'([^']*)'/.exec(fs.readFileSync(path.join(dir, 'sw.js'), 'utf8'))?.[1] ?? null;
-  if (prefix !== A.WEB_CACHE_PREFIX) {
-    fail(`sw.js 的缓存名前缀变成了 ${JSON.stringify(prefix)}（应为 ${A.WEB_CACHE_PREFIX}）——`
-      + ' activate 靠这个前缀认“自己的旧 cache”，变了就会删错/不删别人的数据。');
-  }
-  return `config.js = sw.js = ${cfg}；内容修订 = ${cfgRev}（= contentVersion）；${shape.detail}`
-    + `${tagApp ? `，与 tag ${tagApp} 一致` : '（本次没给 tag：本地演练；正式发布以 tag 为准）'}`;
 });
 
-check('app-version-bumped', 'APP_VERSION 比上一版大（同版本重发会让浏览器沿用旧 cache）', (c) => {
-  const current = c.manifest.app?.webAppVersion ?? null;
-  if (!current) fail('清单里没有记录本次的 APP_VERSION —— 构建时就读不到，说明文件结构变了');
-  if (!/^\d+(\.\d+)*$/.test(current)) fail(`APP_VERSION=${current} 不是数值段形式，无法判断是否递增`);
-
-  // 基线优先取「同一产物目录里上一份 manifest」（离线、权威）；**没有时改读线上站点**。
-  // 2026-10-15 补的真缺口：CI 从空目录构建 ⇒ 原先只会 skip，真发布路径上不设防。
-  let prev = c.manifest.app?.previousWebAppVersion ?? null;
-  let source = prev ? '同一产物目录里上一份 release-manifest.json' : null;
-  if (!prev) {
-    const live = readLiveAppVersion();
-    if (!live.version) {
-      return {
-        status: 'WARN',
-        detail:
-          `本次 APP_VERSION=${current}，但**拿不到任何基线**：本产物目录里没有上一份 manifest，也读不到线上站点（${live.error}）。\n` +
-          '   ⇒ **这一门没查，不是通过**。两条路任选：① 构建时保留上一次的 `release-manifest.json`（与产物同目录）；\n' +
-          '   ② 让本机/CI 能访问线上站点（或用 `SUOFEI_SITE_URL` 指定站点根）。',
-      };
-    }
-    prev = live.version;
-    source = `线上站点 ${live.siteUrl}/app/config.js（站点地址来源：${live.source}）`;
-  }
-
-  const cmp = compareAppVersion(current, prev);
-  if (cmp === null) fail(`APP_VERSION 不好比：本次 ${current} / 上一版 ${prev}（来源：${source}）`);
-  if (cmp <= 0) {
-    fail(
-      `APP_VERSION 没递增：本次 ${current} ≤ 上一版 ${prev}\n` +
-        `   （基线与来源：${source}）\n` +
-        '   （内容与壳在同一个 pc-resources-<APP_VERSION> cache 里成对切换；同版本重发会让浏览器沿用旧 cache）',
-    );
-  }
-  return `本次 ${current} > 上一版 ${prev}（基线来源：${source}）`;
+check('app-version-bumped', '应用版本高于线上版本', (c) => {
+  const current = c.manifest.app.webAppVersion;
+  const prev = c.baseline.appVersion;
+  if (!appVersionIncreased(current, prev)) fail(`APP_VERSION 没递增，线上 ${prev} → 本次 ${current}`);
+  return `${prev} → ${current}`;
 });
 
 check('web-no-unexpected', '部署目录没有多出不该发布的条目（顶层精确比对）', (c) => {
@@ -450,15 +402,18 @@ check('android-manifest', '远端更新清单（IF-22）自洽，且 url 能指�
   }
   c.androidManifest = doc;
   const missing = A.MANIFEST_FIELDS.filter((k) => doc[k] === undefined || doc[k] === null);
-  // size / minAppVersionCode 在 Android 端是可缺省的可选字段，缺了不算错
-  const fatalMissing = missing.filter((k) => k !== 'size' && k !== 'minAppVersionCode');
+  // 客户端可兼容缺省字段，当前发布清单必须标明可读版本。
+  const fatalMissing = missing.filter((k) => k !== 'size');
   if (fatalMissing.length) fail(`清单缺必填字段：${fatalMissing.join(', ')}（Android 端缺 sha256 会直接拒绝更新）`);
   if (!/^[0-9a-f]{64}$/.test(String(doc.sha256))) fail(`sha256 不是 64 位小写十六进制：${doc.sha256}`);
   if (doc.sha256 !== c.distSha) fail(`清单 sha256 ${doc.sha256} ≠ 内容 ${c.distSha}`);
   if (doc.contentVersion !== c.dist.contentVersion) fail(`清单 contentVersion ${doc.contentVersion} ≠ 产物 ${c.dist.contentVersion}`);
   if (doc.formatVersion !== c.dist.formatVersion) fail(`清单 formatVersion ${doc.formatVersion} ≠ 产物 ${c.dist.formatVersion}`);
-  if (typeof doc.url !== 'string' || doc.url === '') fail('url 为空');
-  if (/^https?:\/\//.test(doc.url)) skip(`url 是绝对地址（${doc.url}），本机无法核对它指向的文件`);
+  if (doc.url !== A.androidSnapshotUrl(c.dist.contentVersion)) fail(`更新清单的快照地址不正确，${doc.url}`);
+  if (doc.minAppVersionCode !== A.MIN_APP_VERSION_CODE || doc.minAppVersionCode > c.manifest.app.versionCode) {
+    fail(`minAppVersionCode=${doc.minAppVersionCode}，格式 ${doc.formatVersion} 要求 ${A.MIN_APP_VERSION_CODE}，本次 APK 版本码 ${c.manifest.app.versionCode}`);
+  }
+  if (A.MANIFEST_FIELDS.some((key) => doc[key] !== c.manifest.androidManifest?.[key])) fail('Android 更新清单与构建清单记录不符');
 
   // 按 Android 端 ContentUpdater.resolveUrl() 的语义解析：基址 = 清单自己的 URL（RFC 3986）。
   const base = 'https://example.invalid/suofei/content/latest.json';
@@ -567,42 +522,15 @@ check('apk-identity', 'APK 的身份（包名 / versionCode）与清单一致', 
   const label = /application-label:'([^']*)'/.exec(r.stdout)?.[1] ?? '?';
   if (name !== c.manifest.app.applicationId) fail(`APK 包名 ${name} ≠ 清单 ${c.manifest.app.applicationId}`);
   if (Number(code) !== c.manifest.app.versionCode) fail(`APK versionCode ${code} ≠ 清单 ${c.manifest.app.versionCode}`);
+  if (ver !== c.manifest.app.versionName) fail(`APK versionName ${ver} ≠ 清单 ${c.manifest.app.versionName}`);
   return `${name} versionCode=${code} versionName=${ver} 应用名=${label}`;
 });
 
-// `versionCode` 递增（2026-10-16 新增，正式发布 0.1.2 时落定：**每次 +1**，不引入公式）。
-// 为何需要它：`apk-identity` 只校「APK 与清单一致」，**挡不住同号重发** —— 已装旧版的用户会因
-// `versionCode` 不大于已装值而**装不上**，而这是“看着都绿、实际发不出去”的典型形状。
-// 基线取**仓库里已有的发布 tag**：一只手源、离线可查，不依赖“上一份 manifest”（那个在 CI 从空目录
-// 构建时会缺，`app-version-bumped` 已经蹈过一次那个坑）。
-check('apk-versioncode-bumped', 'APK 的 versionCode 严格大于**已有发布 tag**里的值（防同号重发：旧的装不上新的）', (c) => {
-  const code = Number(c.manifest.app?.versionCode);
-  if (!Number.isFinite(code)) return skip('清单里没有 versionCode（上面已报）');
-  const selfTag = c.manifest.releaseTag?.name ?? null;
-  const tags = (runCapture('git', ['tag', '-l', 'v*'])?.stdout ?? '')
-    .split('\n').map((s) => s.trim())
-    // ⚠ **排除本次正在发的那个 tag**：CI 的 checkout 是 `fetch-depth: 0`，那个 tag 也在本地 ⇒
-    //   不过滤就会拿「自己这棵树里的 versionCode」当基线，永远相等、永远报红。
-    //   （这不是推演：0.1.2 首次上 CI 就报到这一步，见发布回执。）
-    .filter((t) => t && t !== selfTag);
-  if (tags.length === 0) {
-    return { status: 'WARN', detail: `除本次 tag 外没有任何历史发布 tag ⇒ 拿不到上一版的值，**本门没查**（不等于查过）。` };
-  }
-  const readings = [];
-  for (const t of tags) {
-    const r = runCapture('git', ['show', `${t}:android/app/build.gradle.kts`]);
-    const m = r?.status === 0 ? /versionCode\s*=\s*(\d+)/.exec(r.stdout ?? '') : null;
-    if (m) readings.push({ tag: t, code: Number(m[1]) });
-  }
-  if (readings.length === 0) {
-    return { status: 'WARN', detail: `读不到任何发布 tag 里的 versionCode（tag：${tags.join('、')}）—— 本门没查。` };
-  }
-  const prev = readings.reduce((a, b) => (b.code > a.code ? b : a));
-  if (code <= prev.code) {
-    fail(`本版 versionCode=${code} **不大于**已发布过的 ${prev.code}（tag ${prev.tag}）：`
-      + '装了旧版的用户会因「版本不更大」而**装不上**这一版。请每次发布 +1。');
-  }
-  return `${prev.code}（tag ${prev.tag}）→ ${code}（+${code - prev.code}）`;
+check('apk-versioncode-bumped', 'APK versionCode 高于线上版本', (c) => {
+  const code = c.manifest.app.versionCode;
+  const prev = c.baseline.versionCode;
+  if (code <= prev) fail(`versionCode 没递增，线上 ${prev} → 本次 ${code}`);
+  return `${prev} → ${code}`;
 });
 
 /** 只在 `--same-app-content-refresh` 下成立的门的 id（默认「升版」模式不跑它们）。
@@ -610,67 +538,21 @@ check('apk-versioncode-bumped', 'APK 的 versionCode 严格大于**已有发布 
  *  而**升版发布**的定义就是它变大 ⇒ 若在默认模式里也跑，一次正常的升版会被误判成红。
  *  （反方向不受影响：默认模式的两条“递增”门在同 app 模式下被 SKIP，理由写在 SAME_APP_SKIP。） */
 const SAME_APP_ONLY_IDS = Object.freeze([
-  'same-app-baseline-tag',
   'same-app-app-version-unchanged',
   'same-app-version-code-unchanged',
   'same-app-android-source-identical',
   'same-app-web-source-scope',
-  'same-app-content-delta',
-  'same-app-content-bumped',
 ]);
 
-// ─────────────── 同 app 版本的内容刷新（--same-app-content-refresh）专用门 ───────────────
-// 这些门**只在**该模式登记（默认「正常升版」模式一字不改）。它们的共同主张是：
-//   「这一版对外就是 <同一个应用版本> / <同一个 versionCode>，应用代码没变，变的是内容」。
-//   2026-10-16 那次是 0.1.3 / code 4；**具体的号不是写死的**（门里的基线一律从旧 tag 读）。
-//   ⚠️ 2026-10-18（0.1.4）：本次是**升版发布**，所以这些门一条也不登记（模式开关没传）。
-
-/** 同 app 版本旧发布 tag 里的一手事实（versionCode / versionName / APP_VERSION）。 */
-check('same-app-baseline-tag', '同 app 版本的旧发布 tag 可查（versionCode 与源码基线的唯一来源）', (c) => {
-  const appVersion = c.manifest.app?.webAppVersion ?? null;
-  if (!appVersion) fail('清单里没有本次 APP_VERSION —— 读不到就无法挑基线');
-  const tagOutput = git(['tag', '-l']);
-  if (tagOutput === null) fail('git tag 读不到（CI 需要 actions/checkout 的 fetch-depth: 0；本地要在仓库里跑）');
-  const baseline = pickSameAppBaseline({ appVersion, tagOutput, currentTag: c.manifest.releaseTag?.name ?? null });
-  if (!baseline) {
-    fail(
-      `没有任何「v${appVersion}+content-*」形式的历史发布 tag ⇒ 拿不到 versionCode 与源码基线。\n`
-      + '   本模式的意义就是「与那一个已发布版本逐字节比」；没有基线就只能“没查”，而没查不算通过。',
-    );
-  }
-  const kts = git(['show', `${baseline.tag}:android/app/build.gradle.kts`]);
-  if (!kts) fail(`读不到 tag ${baseline.tag} 的 android/app/build.gradle.kts`);
-  const code = Number(/versionCode\s*=\s*(\d+)/.exec(kts)?.[1] ?? NaN);
-  const versionName = /versionName\s*=\s*"([^"]+)"/.exec(kts)?.[1] ?? null;
-  if (!Number.isInteger(code)) fail(`tag ${baseline.tag} 里读不到 versionCode`);
-  const cfgText = git(['show', `${baseline.tag}:web/app/config.js`]) ?? '';
-  const baselineAppVersion = readAppVersionConstant(cfgText);
-  c.sameAppBaseline = { ...baseline, versionCode: code, versionName, appVersion: baselineAppVersion };
-  return `基线 tag ${baseline.tag}（内容 ${baseline.contentVersion}）：versionCode=${code} versionName=${versionName} APP_VERSION=${baselineAppVersion}`
-    + (baseline.all.length > 1 ? `（同 app 版本的发布共 ${baseline.all.length} 个，取内容版本最大者）` : '');
-}, ['manifest']);
-
-check('same-app-app-version-unchanged', '**正面断言应用版本没变**：APP_VERSION == 线上站点现值 == 基线 tag 里的值', (c) => {
-  const base = c.sameAppBaseline;
-  if (!base) skip('基线 tag 没就绪（上一条已报）');
-  const current = readAppVersionConstant(fs.readFileSync(path.join(A.webDir(c.outDir), 'app/config.js'), 'utf8'));
-  if (!current) fail('读不到产物里的 APP_VERSION');
-  const live = readLiveAppVersion();
-  if (!live.version) {
-    fail(
-      `取不到线上站点的 APP_VERSION（${live.error}）—— 本模式必须证明“应用版本没变”，\n`
-      + '   拿不到线上现值就是**没有证据**，不能当通过（这是 fail-closed，不是保守）。',
-    );
-  }
-  if (live.version !== current) fail(`线上站点 APP_VERSION=${live.version} ≠ 本次 ${current} —— 线上已经换过应用版本，本模式的前提不成立`);
-  if (base.appVersion !== current) fail(`基线 tag 里的 APP_VERSION=${base.appVersion} ≠ 本次 ${current}`);
-  return `线上 ${live.version} == 本次 ${current} == 基线 tag ${base.tag} 的 ${base.appVersion}（来源：${live.siteUrl}/app/config.js）`;
-}, ['manifest']);
+check('same-app-app-version-unchanged', '应用版本与线上一致', (c) => {
+  const current = c.manifest.app.webAppVersion;
+  if (current !== c.baseline.appVersion) fail(`线上 APP_VERSION=${c.baseline.appVersion} ≠ 本次 ${current}`);
+  return `APP_VERSION=${current}，与 ${c.baseline.tag} 一致`;
+});
 
 check('same-app-version-code-unchanged', '**正面断言 versionCode / versionName 没变**（基线＝同 app 版本旧 tag 里的值，不写死数字）', (c) => {
-  const base = c.sameAppBaseline;
-  if (!base) skip('基线 tag 没就绪（上面已报）');
-  const code = Number(c.manifest.app?.versionCode);
+  const base = c.baseline;
+  const code = c.manifest.app.versionCode;
   const name = c.manifest.app?.versionName ?? null;
   if (!Number.isInteger(code)) fail('清单里没有 versionCode');
   if (code !== base.versionCode) {
@@ -681,12 +563,11 @@ check('same-app-version-code-unchanged', '**正面断言 versionCode / versionNa
   }
   if (name !== base.versionName) fail(`本次 versionName=${name} ≠ 基线 tag 里的 ${base.versionName}`);
   return `versionCode ${base.versionCode} → ${code}（未变）、versionName ${base.versionName} → ${name}（未变）；基线来源 tag ${base.tag}`;
-}, ['manifest']);
+});
 
 check('same-app-android-source-identical', 'APK 只重打包内容，核对 Android 源码及文档迁移范围', (c) => {
-  const base = c.sameAppBaseline;
-  if (!base) skip('基线 tag 没就绪（上面已报）');
-  const diff = git(['diff', '--no-renames', '--name-status', '-z', base.tag, '--', 'android/']);
+  const base = c.baseline;
+  const diff = git(['diff', '--no-renames', '--name-status', '-z', base.commit, '--', 'android/']);
   if (diff === null) fail(`无法与 ${base.tag} 比对 Android 文件`);
   const { tests, unexpected, contentChanged, readmeRemoved } = classifyAndroidChanges(base.tag, diff);
   if (unexpected.length) {
@@ -703,57 +584,26 @@ check('same-app-android-source-identical', 'APK 只重打包内容，核对 Andr
     fail(`android/ 下有未跟踪文件（构建会带上它们，却不属于基线 tag）：\n${untracked.map((l) => `     ${l}`).join('\n')}`);
   }
   if (!contentChanged) fail('android/ 的内置内容与基线 tag 相同 —— 那这次“内容刷新”没有进 APK');
-  const stat = git(['diff', '--stat', base.tag, '--', 'android/app/src/main/assets/content/content.json']) ?? '';
+  const stat = git(['diff', '--stat', base.commit, '--', 'android/app/src/main/assets/content/content.json']) ?? '';
   return `相对 ${base.tag}：APK 输入仅 assets/content/content.json 改动，未跟踪 0 个\n`
     + (readmeRemoved ? '     工程文档迁移：移除 android/README.md\n' : '')
     + `     ${stat.split('\n').filter(Boolean).slice(-1)[0] ?? ''}\n`
     + (tests.length
       ? `     JVM 单测源码变化 ${tests.length} 个（**不进 APK**，供审查）：${tests.map((x) => x.split('/').pop()).join('、')}`
       : '     JVM 单测源码变化 0 个');
-}, ['manifest']);
+});
 
-check('same-app-web-source-scope', 'Web 端只改了**内容修订协议**相关的文件；渲染/解析/样式/标记与基线 tag 逐字节相同', (c) => {
-  const base = c.sameAppBaseline;
-  if (!base) skip('基线 tag 没就绪（上面已报）');
-  const shipped = new Set((findE2EDeployFiles() ?? []).map((rel) => `web/${rel}`));
-  const changed = parseChangedPaths(git(['diff', '--name-only', base.tag, '--', 'web/']) ?? '');
-  const shippedChanged = changed.filter((x) => shipped.has(x));
-  const notShipped = changed.filter((x) => !shipped.has(x));
-  const { frozen, allowlisted, unexpected } = classifyWebChanges(shippedChanged);
-  if (frozen.length) {
-    fail(
-      `这些**产品文件**与基线 tag ${base.tag} 不同（本模式不许动它们）：\n`
-      + frozen.map((x) => `     - ${x}`).join('\n')
-      + '\n   它们决定页面怎么解析/渲染/长什么样 —— 改了就不是“只换内容”。',
-    );
-  }
-  if (unexpected.length) {
-    fail(
-      `这些已发布文件既不在允许清单、也不是冻结文件，却在基线 tag 之后变了：\n`
-      + unexpected.map((x) => `     - ${x}`).join('\n')
-      + '\n   要么它确实属于本次协议改动（在 release/lib/content-refresh.mjs 的 WEB_PRODUCT_CHANGE_ALLOWLIST 里逐条登记并写清理由），要么它不该动。',
-    );
-  }
-  return `相对 ${base.tag}：已发布文件中允许改动 ${allowlisted.length} 个（${allowlisted.join('、') || '无'}）；`
-    + `冻结文件改动 0 个；非发布文件（tests/scripts/fixtures/README 等）变化 ${notShipped.length} 个不参与判定`;
-}, ['manifest']);
+check('same-app-web-source-scope', '与旧站逐文件比对，仅允许写入新的内容修订号', (c) => {
+  const problems = checkSameAppWeb(c.baseline, A.webDir(c.outDir), c.manifest.contentVersion);
+  if (problems.length) fail(`相对 ${c.baseline.tag} 有超出内容修订的 Web 变化：${problems.join('、')}`);
+  return `已核对 ${c.baseline.files.length} 个站点文件，仅替换 sw.js 与 app/config.js 的内容修订号`;
+});
 
-check('same-app-content-delta', '比对线上已发布作品、来源路径与排序登记，确有新增且组名不删不乱序', (c) => {
-  const base = c.sameAppBaseline;
-  if (!base) skip('基线 tag 没就绪（上面已报）');
-  const workDir = path.join(c.outDir, '.work', 'baseline');
-  fs.mkdirSync(workDir, { recursive: true });
-  const dest = path.join(workDir, `content-${base.contentVersion}.json`);
-  const dl = downloadLiveContentFile({ contentVersion: base.contentVersion, dest });
-  if (!dl.ok) {
-    fail(
-      `取不到线上已发布的内容快照 ${base.contentVersion}（${dl.error}）——\n`
-      + '   本门要比的就是“用户手里那一份”，取不到就**没查**（没查不是通过）。',
-    );
-  }
-  const before = JSON.parse(fs.readFileSync(dest, 'utf8'));
+check('published-content-delta', '逐首核对已发布作品、来源路径和组序，同版本刷新必须增诗', checkPublishedContent);
+export function checkPublishedContent(c) {
+  const base = c.baseline;
+  const before = base.content;
   const after = c.dist;
-  if (before.contentVersion !== base.contentVersion) fail(`线上快照内容版本与基线 ${base.tag} 不符`);
   // 按真实基线逐首比较，迁移路径和已登记的排序调整分别报告。
   const d = diffPublishedPoems({ before, after, baselineTag: base.tag });
   if (d.missing.length) fail(`本次**删掉了已发布作品**：${d.missing.join('、')}`);
@@ -772,7 +622,7 @@ check('same-app-content-delta', '比对线上已发布作品、来源路径与�
     );
   }
   const added = d.added;
-  if (added.length === 0) fail(`相对线上快照没有新增作品，来源路径迁移 ${d.migrated.length} 首。单独迁移不能作为同版本内容刷新发布。`);
+  if (c.sameAppRefresh && added.length === 0) fail(`相对线上快照没有新增作品，来源路径迁移 ${d.migrated.length} 首。单独迁移不能作为同版本内容刷新发布。`);
   // 组名：基线里的组必须按同一次序仍然存在（不许删组、不许乱序）
   const seq = (sub, all) => {
     let i = 0;
@@ -788,23 +638,17 @@ check('same-app-content-delta', '比对线上已发布作品、来源路径与�
     + `来源路径迁移 ${d.migrated.length} 首（${d.migrated.map((x) => `${x.id}：${x.fields.join('+')}`).join('；') || '无'}）；`
     + `已登记的**排序键**改动 ${d.reordered.length} 首（`
     + (d.reordered.length ? d.reordered.map((x) => `${x.id}：${x.fields.join('+')}`).join('；') : '无')
-    + `）；快照 sha256=${dl.sha256.slice(0, 16)}…`;
-}, ['dist', 'manifest']);
+    + `）；快照 sha256=${base.sha256.slice(0, 16)}…`;
+}
 
-check('same-app-content-bumped', 'contentVersion **严格大于**线上真值与基线发布（否则已更新的客户端不会采用）', (c) => {
-  const base = c.sameAppBaseline;
-  if (!base) skip('基线 tag 没就绪（上面已报）');
-  const live = readLiveAppVersion(); // 只为把站点地址/错误一起带出来
-  const backend = compareAgainstBaselines({
-    contentVersion: c.dist.contentVersion,
-    liveContentVersion: base.contentVersion,
-    baselineContentVersion: base.contentVersion,
-  });
-  if (!backend.ok) fail(`${backend.detail}（线上真值取自 ${live.siteUrl ?? '?'}/content/latest.json 对应的快照版本）`);
-  return backend.detail;
-}, ['dist', 'manifest']);
+check('published-content-bumped', '内容版本高于线上版本', (c) => {
+  const prev = c.baseline.contentVersion;
+  if (compareContentVersion(c.dist.contentVersion, prev) <= 0) fail(`本次内容 ${c.dist.contentVersion} 不大于线上 ${prev}`);
+  return `${prev} → ${c.dist.contentVersion}`;
+});
 
-check('content-revision-stamped', '站点缓存名 = <前缀><APP_VERSION>+<内容修订>，且前缀未变（activate 仍只删本前缀的旧 cache）', (c) => {
+check('content-revision-stamped', '核对两处修订、内容版本、构建清单和站点缓存名', checkContentRevision);
+export function checkContentRevision(c) {
   const dir = A.webDir(c.outDir);
   const sw = fs.readFileSync(path.join(dir, 'sw.js'), 'utf8');
   const shape = checkSwCacheNameShape(sw);
@@ -812,17 +656,19 @@ check('content-revision-stamped', '站点缓存名 = <前缀><APP_VERSION>+<内�
   const prefix = /CACHE_PREFIX\s*=\s*'([^']*)'/.exec(sw)?.[1] ?? null;
   if (prefix !== A.WEB_CACHE_PREFIX) fail(`缓存名前缀 ${JSON.stringify(prefix)} ≠ ${A.WEB_CACHE_PREFIX}`);
   const rev = readContentRevision(fs.readFileSync(path.join(dir, 'app/config.js'), 'utf8'));
-  if (rev !== c.manifest.contentVersion) fail(`内容修订 ${JSON.stringify(rev)} ≠ contentVersion ${c.manifest.contentVersion}`);
-  if (rev === 'dev') fail('内容修订还是仓库默认的 dev —— 说明发布构建没盖章，同 app 版本重发时浏览器不会装新 SW');
+  const swRev = readContentRevision(sw);
+  if (!rev || rev === 'dev' || rev !== swRev || rev !== c.manifest.contentVersion
+      || rev !== c.manifest.app.webContentRevision || rev !== c.manifest.app.webSwContentRevision) {
+    fail(`CONTENT_REVISION 不一致或无效，config.js=${rev}，sw.js=${swRev}，清单内容版本=${c.manifest.contentVersion}`);
+  }
   const app = readAppVersionConstant(fs.readFileSync(path.join(dir, 'app/config.js'), 'utf8'));
   return `缓存名 = ${prefix}${app}+${rev}；${shape.detail}`;
-}, ['manifest']);
+}
 
 // ─────────────────────── 真跑门（慢；需要真浏览器 / 真 JVM）───────────────────────
 
 check('live-web-e2e', '真跑：用 out/web 当站点跑 E 线自己的 Web e2e（真无头 Chromium；条数不写死，取自它的输出）', (c) => {
-  const r = runWebE2E({ outDir: c.outDir, requireBaseline: Boolean(c.sameAppRefresh) });
-  return r;
+  return runWebE2E({ outDir: c.outDir, baseline: c.baseline, sameAppRefresh: c.sameAppRefresh });
 });
 
 check('live-android-unit-tests', '真跑：Android JVM 单测（--rerun-tasks；内置内容＝本次产物）', (c) => {
@@ -839,20 +685,6 @@ check('live-markdown-conformance', '真跑：Web 端最小 Markdown 闭集 ↔ �
 });
 
 // ─────────────────────────── 辅助 ───────────────────────────
-
-/** APP_VERSION 这类 `x.y.z` 数值段比较；含非数值段返回 null（不猜）。 */
-function compareAppVersion(a, b) {
-  const parse = (v) => String(v).split('.').map((x) => (/^\d+$/.test(x) ? Number(x) : NaN));
-  const pa = parse(a);
-  const pb = parse(b);
-  if ([...pa, ...pb].some((n) => Number.isNaN(n))) return null;
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const x = pa[i] ?? 0;
-    const y = pb[i] ?? 0;
-    if (x !== y) return x < y ? -1 : 1;
-  }
-  return 0;
-}
 
 /** 找 apksigner（build-tools 里，Windows 上是 .bat）；找不到返回 null。 */
 function findApksigner() {
@@ -903,7 +735,7 @@ function findAapt2() {
 
 // ─────────────────────────── 主流程 ───────────────────────────
 
-function main() {
+async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help) {
     console.log(USAGE);
@@ -929,7 +761,7 @@ function main() {
   const isLive = (id) => LIVE_CHECK_IDS.includes(id);
   for (const c of CHECKS) {
     if (!opts.sameAppRefresh && SAME_APP_ONLY_IDS.includes(c.id)) continue;
-    if (opts.liveOnly && !isLive(c.id)) continue;
+    if (opts.liveOnly && !isLive(c.id) && !['manifest', 'published-baseline'].includes(c.id)) continue;
     let status = 'PASS';
     let detail = '';
     let meta;
@@ -961,7 +793,7 @@ function main() {
       detail = `前置未就绪（${missingNeeds.join(', ')}）—— 本项没查`;
     } else {
       try {
-        const r = c.fn(ctx);
+        const r = await c.fn(ctx);
         if (r && typeof r === 'object' && r.status) {
           status = r.status;
           detail = r.detail ?? '';
@@ -1014,7 +846,8 @@ function main() {
   }
 
   console.log('');
-  if (fails.length > 0) {    const liveRan = results.filter((r) => isLive(r.id) && (r.status === 'PASS' || r.status === 'FAIL'));
+  if (fails.length > 0) {
+    const liveRan = results.filter((r) => isLive(r.id) && (r.status === 'PASS' || r.status === 'FAIL'));
     console.log('结论：**不满足推进条件**（有红项）。');
     console.log('影响：不推进「最新版」；旧版本仍然可以下载、可以读，没有东西被删掉。');
     console.log('红项：');
@@ -1029,38 +862,13 @@ function main() {
   const webRun = results.find((r) => r.id === 'live-web-e2e');
   const androidRun = results.find((r) => r.id === 'live-android-unit-tests');
   const liveGreen = webRun?.status === 'PASS' && androidRun?.status === 'PASS';
-  // 结论必须**由各门的状态推出来**（不再是一句固定话）：
-  //   debug 变体 ⇒ 永远是演练口径；release 变体只有在「两个真跑门 + apk-signing」都是绿时才叫就绪。
-  //   **黄 = 没通过**（环境不可用/需人工确认）、**跳过 = 没查** —— 都不能被读成“可以推进”。
-  const gating = [...LIVE_CHECK_IDS, 'apk-signing'].map((id) => results.find((r) => r.id === id)).filter(Boolean);
+  // 从当前模式的全部适用项判断，局部诊断漏跑的项同样不能放行。
+  const gating = CHECKS.filter(({ id }) => opts.sameAppRefresh ? !SAME_APP_SKIP[id] : !SAME_APP_ONLY_IDS.includes(id))
+    .map(({ id }) => results.find((r) => r.id === id) ?? { id, status: 'SKIP', detail: '本项未运行' });
   const notGreen = gating.filter((r) => r.status !== 'PASS');
-  // ── 结论与退出码的**同一个**判据 ─────────────────────────────────────────────
-  // ⚠️ 2026-10-19 修的真缺陷：这两个「不满足推进条件」分支原先**只打印、不改退出码**（末尾统一 exit 0）⇒
-  //   只要不是 `FAIL` 而是 `WARN`（没跑）/`SKIP`（没查），工作流就会**照样**进到 Pages / Release 那几步。
-  //   ⇒ 现在打印与退出码都读 `decideReadiness()`（纯函数、有单测），**结论说「不推进」就一定 exit ≠ 0**。
-  const sameAppGating = opts.sameAppRefresh
-    ? [
-        ...LIVE_CHECK_IDS,
-        'same-app-app-version-unchanged',
-        'same-app-version-code-unchanged',
-        'same-app-android-source-identical',
-        'same-app-web-source-scope',
-        'same-app-content-delta',
-        'content-revision-stamped',
-        // ⚠️ 2026-10-19 补上（原先漏了它们 ⇒ same-app 模式下 APK 五门里只要 apk-signing 不是绿，
-        //    结论仍会写「就绪」并放行发布。本模式的文档早就写「APK 五门照旧真跑」，那它们就得进判据。
-        'apk-present',
-        'apk-builtin-same-source',
-        'apk-identity',
-        'apk-signing',
-      ].map((id) => results.find((r) => r.id === id) ?? { id, status: 'SKIP', detail: '本项没有在本次运行里出现（如 --live-only）：**没查**，不是通过' })
-    : [];
-  const sameAppNotGreen = sameAppGating.filter((r) => r.status !== 'PASS');
-  const decision = decideReadiness({
-    sameAppRefresh: opts.sameAppRefresh, variant, notGreen, sameAppNotGreen,
-  });
+  const decision = decideReadiness({ sameAppRefresh: opts.sameAppRefresh, variant, notGreen });
   if (decision.kind === 'same-app-ready') {
-    const base = ctx.sameAppBaseline;
+    const base = ctx.baseline;
     console.log(
       `结论：**same-app 内容刷新就绪**（APK 为同版本号重打包、内置 ${ctx.dist?.poems?.length ?? '?'} 首；`
       + `APP_VERSION ${ctx.manifest?.app?.webAppVersion} / versionCode ${ctx.manifest?.app?.versionCode} 未变，`
@@ -1068,17 +876,11 @@ function main() {
     );
     console.log('  即：可以按新 tag 建 Release 并附这个 APK；**不是**一次升版发布（应用版本与 versionCode 都没动）。');
   } else if (decision.kind === 'rehearsal-debug') {
-    console.log('结论：**演练口径就绪**（debug 变体：三样产物齐、各门过，但 **debug 签名 → 不得用于正式发布**）。');
-    if (opts.sameAppRefresh) {
-      console.log('  same-app 模式的门（含 APK 五门）：' +
-        (sameAppNotGreen.length
-          ? '非绿 ' + sameAppNotGreen.map((r) => `${r.id}=${r.status}`).join('、')
-            + ' —— 其中 apk-signing 在 debug 变体下必然是黄（**这就是它不能当发布口径的原因**）'
-          : '全绿'));
-    }
+    console.log('结论：debug 演练结束，不得用于正式发布。');
+    for (const r of notGreen) console.log(`  · ${r.id} = ${r.status}：${String(r.detail).split('\n')[0]}`);
   } else if (opts.sameAppRefresh) {
     console.log('结论：**不满足推进条件** —— same-app 内容刷新这些门不是绿的（黄=没跑/未确认，跳过=没查，都不能当通过）：');
-    for (const r of sameAppNotGreen) console.log(`  · ${r.id} = ${r.status}：${String(r.detail).split('\n')[0]}`);
+    for (const r of notGreen) console.log(`  · ${r.id} = ${r.status}：${String(r.detail).split('\n')[0]}`);
     console.log('影响：**不推进**（不建 Release、不部署 Pages、不动 latest.json）；旧版本与旧 tag 一律不变，没有东西被删。');
   } else if (decision.kind === 'release-ready') {
     console.log('结论：**三样产物就绪**（release 变体）。可以推进「最新版」。');
@@ -1119,12 +921,10 @@ function main() {
   } else if (variant === 'release') {
     console.log('本次构建是 **release 变体**：签名由四项 SUOFEI_* 环境变量提供；证书 DN 见上面的 apk-signing 门。');
   }
-  console.log('诚实边界（这些都没验证过）：未推远端、未在真实 Pages/Release 上跑、');
-  console.log(
-    variant === 'release'
-      ? '  未在真机或模拟器上安装运行（正式签名的证书已在 apk-signing 门验过，但安装/覆盖升级未验）。'
-      : '  本次是 debug 签名（不能用于正式发布）、未在真机或模拟器上安装运行。',
-  );
+  console.log('本次只读核对旧站，未部署候选站点、发布 Release 或安装到设备。');
+  if (variant === 'release' && results.find((r) => r.id === 'apk-signing')?.status !== 'PASS') {
+    console.log('  本次未能确认正式签名。');
+  }
   console.log('  GitHub Pages / Release 各自的缓存与生效延迟由服务商决定，本流水线**不声称原子性**。');
   if (opts.json) console.log(JSON.stringify({ ready: decision.ready, exitCode: decision.exitCode, kind: decision.kind, outDir: display(outDir), results }, null, 2));
   process.exit(decision.exitCode);
@@ -1140,7 +940,7 @@ const IS_MAIN = (() => {
 })();
 
 try {
-  if (IS_MAIN) main();
+  if (IS_MAIN) await main();
 } catch (err) {
   console.error(`用法或运行错误：${err?.message ?? err}`);
   process.exit(2);
