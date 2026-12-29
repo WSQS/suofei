@@ -16,13 +16,12 @@
 | `dist/content.json` / 站点 `content.json` / Android 快照 `content/<ver>/content.json` | **新**（`contentVersion` 递增，严格大于线上真值） |
 | `content/latest.json`（Android 前馈清单） | **新**（`contentVersion`/`sha256`/`size` 新的；`minAppVersionCode` 显式写能读取本次格式的最低应用版本码，格式 v3 用 `5`） |
 | APK | **重新打包**（内置新内容；**同版本号**——`versionName`/`versionCode` 一个都不动） |
-| Release | **新建**（新 tag）；历史 Release 与旧 tag 的资产**不动** |
+| Release | 新 tag 对应的 Release 附正式 APK 和完整内容 JSON，历史 Release 与旧 tag 保持不变 |
 | 站点壳（HTML/JS/CSS） | 仅 `sw.js` 和 `app/config.js` 的 `CONTENT_REVISION` 变化，其余部署资源逐字节不变 |
 
 **它不是什么**：
 
-- 不是升版发布：应用版本与 `versionCode` **不变**，所以**不能**用默认（升版）模式的门来放行，
-  也不能声称「应用更新了」。
+- 应用版本与 `versionCode` 保持不变，须通过同版本刷新检查。发布说明应准确描述诗集的变动。
 - 不是「同一个版本号随便重发」：`contentVersion` 仍必须严格递增，缓存名仍必须变（见 §2）。
 - 不是「不产 APK」：这一点是本文件第一版写错、被用户当场纠正的地方。
 
@@ -65,7 +64,7 @@ Web 的更新通道是 Service Worker。浏览器只在 **`sw.js` 的字节变�
 
 [就绪检查](../../release/check-ready.mjs)分别核对应用版本与内容修订号。过去只改错 `sw.js` 修订号也能通过静态检查。现在任一处修订号保留 `dev`、与另一处或清单不符都会失败，见[回归测试](../../tests/published-baseline.test.mjs)。
 
-| 门 | 默认（升版） | 同 app 内容刷新 | 说明 |
+| 门 | 应用升版 | 同 app 内容刷新 | 说明 |
 |---|---|---|---|
 | `app-version-agree` | 跑 | 跑 | Web 两处 `APP_VERSION` 与 Android `versionName`、构建清单和发布 tag 一致。tag 中的内容号也要与清单一致 |
 | `app-version-bumped`（APP_VERSION 必须递增） | **跑** | **SKIP** | 本模式的定义就是「不变」⇒ 前提被取代；由 `same-app-app-version-unchanged` **正面断言**它 == 线上现值 == 基线 tag 里的值 |
@@ -130,7 +129,7 @@ Web 第 9 节在同一来源下从真实旧站切换到候选站点。两种模�
 
 ## 8. 发布与验证范围
 
-- 复用 [.github/workflows/release.yml](../../.github/workflows/release.yml)。2026-10-19 起，`workflow_dispatch` 的显式 `mode` 选项会把 `--same-app-content-refresh` 传给构建和检查两步（见 §10）。
+- 复用 [.github/workflows/release.yml](../../.github/workflows/release.yml)。工作流根据线上版本自动选择模式，同版本时给构建和检查两步都传 `--same-app-content-refresh`（见 §10）。
 - 最初只在本机用 debug 签名演练。后续 [CI 已完成正式签名与发布](history/local-stage-delivery.md#release-2026-10-23-4)。
 - **没有**在真机上安装/覆盖升级验证；模拟器上的同版本号覆盖安装是**另一条证据**，不等于真机。
 - **没有**做「旧包理解内容修订」：0.1.3 的旧包看到的就是「站点有新版本」，文案无信息量。
@@ -151,34 +150,24 @@ node release/check-ready.mjs --same-app-content-refresh --out "$out_dir"
 
 同版本刷新还需真实旧基底和有效的新增内容，拿已发布版本重复执行会触发版本或内容差异检查。
 
-## 10. CI 接线（2026-10-19）
+## 10. CI 接线
 
-### 10.1 只有 `workflow_dispatch` 能选这个模式
+### 10.1 推送和手动触发共用模式判断
 
-`push`（`v*` tag）**永远**走正常升版模式（`RELEASE_MODE` 落到 `release`）；`workflow_dispatch` 多了一个显式选项：
+2026-12-29 起，推送 `v*` tag 会自动选择应用升版或同版本刷新，取代 2026-10-19 的手动二次触发流程。`workflow_dispatch` 默认 `mode=auto`、`dry_run=true`，可显式选择 `release` 或 `same-app-content-refresh`。与线上版本不符时会在构建前失败。
 
-```yaml
-workflow_dispatch:
-  inputs:
-    tag:  …          # 要发布的 tag（同时是 checkout 的 ref）
-    mode: choice(release | same-app-content-refresh)   # 默认 release
-    dry_run: boolean # 默认 true（要真发布必须显式 false）
-```
-
-### 10.2 四条硬要求（用户 2026-10-19 指定）落到哪一步
+### 10.2 触发与检查条件
 
 | 要求 | 落实处 |
 |---|---|
-| 1. checkout **显式取这次 tag 的 commit**，并校验 `RELEASE_TAG` ↔ `release-manifest.sourceCommit` ↔ `HEAD` 三者一致 | `checkout.with.ref = inputs.tag`（dispatch）／`github.ref_name`（push）；`校验 tag ↔ HEAD ↔ 模式` 与 `校验产物清单 ↔ tag ↔ HEAD` 两步，不一致即 exit 1（在建 Pages/Release **之前**） |
-| 2. 新选项必须在**可 dispatch 的 ref** 上 | 先把本文件（及工作流）合进 `master` 再 dispatch；`push` 路径根本不读 `inputs`，所以**旧 tag/Release 不受影响** |
-| 3. 同版本 tag 只有显式选择 `same-app-content-refresh`、`dry_run=false` 且全部就绪才可发布 | 构建前与线上版本比较。同版本 tag 触发的普通升版会在这里失败。手动模式也必须符合线上版本条件。发布步骤核对触发方式和检查结果。并发组仍按 `github.ref` 设置，未覆盖不同 ref 的并发部署 |
-| 4. 两种模式各自回归 | 升版检查应用版本和版本码递增，同版本刷新检查相等。两者均须递增内容版本 |
+| 提交一致 | 显式检出 `refs/tags/<tag>`，核对 tag 提交、检出时的 `origin/master`、`HEAD` 及 `release-manifest.sourceCommit` |
+| 手动运行 | 从 `master` 选择已有候选 tag，沿用相同的判断与完整检查 |
+| 正式发布 | 推送 tag 或显式手动 `dry_run=false`，全部适用检查通过，说明及附件核验成功。并发组按 `github.ref` 设置，不同 ref 的部署仍可能并发 |
+| 两种模式各自回归 | 升版检查应用版本和版本码递增，同版本刷新检查相等并要求新增作品。两者均须递增内容版本 |
 
-### 10.3 Release 说明按模式换模板
+### 10.3 Release 说明和附件
 
-- 升版：`release/notes/release-notes.md`；
-- 同应用版本刷新优先使用 `release/notes/release-notes-same-app-<内容版本>.md`，没有专稿时回退到 `release/notes/release-notes-same-app.md`。
-  CI 用 `@TAG@` / `@APP_VERSION@` / `@CONTENT_VERSION@` / `@PREVIOUS_CONTENT_VERSION@` / `@VERSION_CODE@` 注入真实值。
+两种模式都依据线上快照与候选诗集的差异生成正文，在末尾附完整合并 PR 清单。可按需加入逐版补充。旧模板和整篇专稿不再参与构建。附件取本次正式 APK 和与包内内容相同的 JSON，重试规则见[发布指南](guide.md#正式发布与核验)。
 
 ### 10.4 修掉的一个真缺陷：结论说「不推进」却 exit 0
 
