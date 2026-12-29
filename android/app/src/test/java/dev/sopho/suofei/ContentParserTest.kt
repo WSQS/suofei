@@ -270,9 +270,16 @@ class ContentParserTest {
             expectedOrderInSource.keys.map { id -> tangDynasty.poems.firstOrNull { it.id == id }?.orderInSource },
         )
         val yutai = content.tagGroups.first { it.name == "玉台新咏" }
-        assertEquals(listOf("李延年-北方有佳人"), yutai.poems.map { it.id })
-        val song = content.groups.first { it.name == "汉" }.poems.single { it.orderInSource == 22 }
-        assertEquals("汉组与玉台新咏指向同一首歌", song.id, yutai.poems.single().id)
+        val yutaiIds = listOf(
+            "李延年-北方有佳人", "秦嘉-赠妇诗三首·其一", "秦嘉-赠妇诗三首·其二", "秦嘉-赠妇诗三首·其三",
+        )
+        assertEquals(yutaiIds, yutai.poems.map { it.id })
+        val han = content.groups.first { it.name == "汉" }.poems.filter { it.id in yutaiIds }
+        assertEquals("汉组与玉台新咏收录同一批作品", han, yutai.poems)
+        assertEquals(listOf(22, 23, 24, 25), han.map { it.orderInSource })
+        assertEquals(listOf(24, 31, 32, 33), yutai.poems.map { poem ->
+            poem.tags.single { it.id == "玉台新咏" }.orderInTag
+        })
         // 毛诗仍没有标签（标签不因“作者有诗”而自动出现）。
         // ⚠ 2026-10-20：首数也改成**从源文派生**（以前写死「2 首」）—— 加一首诗不必改测试，
         //   而「源文里有几首毛诗、产物里就要有几首」这层一致性照旧能被抓住。
