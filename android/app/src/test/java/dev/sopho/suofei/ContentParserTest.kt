@@ -207,14 +207,13 @@ class ContentParserTest {
         }
     }
 
-    /** 本次真实数据长这样（实况层）：**两个**标签、古诗十九首在前。不是「永远只能两个」的契约。 */
+    /** 本库已收选本的拼音次序及各选本中的作品。 */
     @Test
-    fun embeddedContent_thisRoundHasTwoTags_guShiBeforeTang() {
+    fun embeddedContent_collectionOrderAndMembership() {
         val content = ContentParser.parse(assetText)
-        assertEquals(
-            "本次实况：顶层恰好 2 个标签，拼音序「古诗十九首」在「唐诗三百首」前",
-            listOf("古诗十九首", "唐诗三百首"), content.tags.map { it.id },
-        )
+        val collections = listOf("古诗十九首", "唐诗三百首", "玉台新咏")
+        assertEquals("内置标签按拼音排序", collections, content.tags.map { it.id })
+        assertEquals("标签目录按内置顺序展示各选本", collections, content.tagGroups.map { it.name })
         val guShi = content.tags[0]
         val tang = content.tags[1]
         assertEquals("古诗十九首 19 首", 19, guShi.memberIds.size)
@@ -270,7 +269,10 @@ class ContentParserTest {
             expectedOrderInSource.values.toList(),
             expectedOrderInSource.keys.map { id -> tangDynasty.poems.firstOrNull { it.id == id }?.orderInSource },
         )
-        assertEquals("标签页的组数 == 2（两个组头）", 2, content.tagGroups.size)
+        val yutai = content.tagGroups.first { it.name == "玉台新咏" }
+        assertEquals(listOf("李延年-北方有佳人"), yutai.poems.map { it.id })
+        val song = content.groups.first { it.name == "汉" }.poems.single { it.orderInSource == 22 }
+        assertEquals("汉组与玉台新咏指向同一首歌", song.id, yutai.poems.single().id)
         // 毛诗仍没有标签（标签不因“作者有诗”而自动出现）。
         // ⚠ 2026-10-20：首数也改成**从源文派生**（以前写死「2 首」）—— 加一首诗不必改测试，
         //   而「源文里有几首毛诗、产物里就要有几首」这层一致性照旧能被抓住。
