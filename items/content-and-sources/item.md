@@ -30,7 +30,7 @@
 
 | 朝代 | 来源与考据记录 |
 |---|---|
-| 汉 | [项羽《垓下歌》](sources/xiang-yu-gaixia-ge-intake.md) |
+| 汉 | [项羽《垓下歌》](sources/xiang-yu-gaixia-ge-intake.md)、[刘邦《大风歌》](sources/liu-bang-da-feng-ge-intake.md) |
 | 唐 | 杜甫[《望岳》](sources/wangyue-intake.md)、[《梦李白二首》](sources/dream-li-bai-intake.md)与[选本次序](sources/tang-300-order-check.md)，李贺[《高轩过》](sources/li-he-gao-xuan-guo-intake.md) |
 | 宋 | [刘过《唐多令·芦叶满汀洲》](sources/liu-guo-tang-duo-ling-intake.md) |
 | 近现代 | 毛泽东[《七律·和郭沫若同志》来源与权利](sources/mao-he-guo-moruo-intake.md)、[《清平乐·六盘山》等四首](sources/mao-four-poems-intake.md) |
