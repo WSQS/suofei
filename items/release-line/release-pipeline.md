@@ -65,18 +65,19 @@ v<应用资源版本>+content-<内容版本>       例如  v0.2.0+content-2026.1
 
 首发时用上次构建清单比较应用版本，缺失时跳过。现行[发布检查](guide.md)以线上站点、更新清单和对应 tag 为准。应用升版要求应用版本与 `versionCode` 递增，同版本刷新要求两者不变。两种模式都要递增内容版本，验证真实旧站升级。
 
-`--previous-version` 现在与其他历史内容版本一同取最大值。`--source-date-epoch` 固定 `generatedAt`，让产物字节可复现。
+`--previous-version` 现在与其他历史内容版本一同取最大值。CI 向 `--source-date-epoch` 传入本次提交的时间，固定 `generatedAt`，让内容 JSON 字节可复现。
 
 ## 4. 产物清单：文件名 + 用途 + 谁消费
 
 | 文件（`<out>`＝`release/out/`） | 内容 | 用途 | 消费者 |
 |---|---|---|---|
-| `dist/content.json` | **唯一一次编译**的规范产物（压缩 JSON，**无边车**） | 一切副本的源头；留档 | 人 / 流水线 |
+| `dist/content.json` | **唯一一次编译**的规范产物（压缩 JSON，**无边车**） | 各副本的源头，作为 `suofei-<内容版本>.json` 附在 Release | 用户 / 流水线 |
 | `web/`（整目录＝站点根） | `index.html`、`styles.css`、`manifest.json`、`sw.js`、`app/` | 部署到 Pages | 浏览器 |
 | `web/content.json` | ＝`dist/content.json`（字节复制）；**必需** | Web 端**单独取**的内容（契约 §4：不得内联） | Web 端（SW 与壳同批缓存） |
 | `web/content/latest.json` + `web/content/<版本>/content.json` | 远端小纸条清单（IF-22，含 `sha256` 字段）+ 快照 | Android 每次先取的小文件 | Android 端（D） |
 | `apk/suofei-<内容版本>[-debug].apk` | 内置同版内容的 APK。文件名带 `-debug` 与否取决于 `--android-variant`：debug（默认）⇒ **debug 签名，不能用于正式发布**；release ⇒ 由四项 `SUOFEI_*` 环境变量签名（证书 DN 见 `apk-signing` 门） | 手动安装 / 挂 Release | 用户 |
-| `release-manifest.json` | 本次发布的机器可读记录 | 审计、就绪检查输入之一、**下一版的基线**（内容版本 + APP_VERSION） | 人 / 流水线（**不进站点**） |
+| `release-manifest.json` | 本次发布的机器可读记录 | 审计、就绪检查、内容版本防回退 | 人 / 流水线（**不进站点**） |
+| `release-notes.md`、`release-review.md` | 正式检查通过后从已核验的线上基线和候选产物生成 | 公开正文附合并 PR 清单，核对稿另附摘要和变动字段 | Release 只用正文，Actions 保留两份 |
 | `.work/` | 构建中间态：`android/`（只读副本）、`e2e/`（真跑门镜像根）、`logs/` | 只在构建/检查期用 | 无（可整个删） |
 
 **部署白名单**（精确比对，多一个就红）：顶层只允许 `index.html`、`styles.css`、`manifest.json`、`sw.js`、`app/`、`icons/`、`content.json`、`content/`；`fixtures/`、`tests/`、`scripts/`、`node_modules/`、`README.md`、`.gitignore`、`package.json`、**`content.json.sha256`** **绝不发布**。必需项：顶层白名单 ∪ `content.json`，**并与 E 线的 `web/tests/lib/deploy.mjs: DEPLOY_FILES` 求并**（它改了发布集我自动跟上，不另写一份清单）。

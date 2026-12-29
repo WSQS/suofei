@@ -29,6 +29,7 @@ import { compareContentVersion } from '../tools/lib/version.mjs';
 import { LIVE_CHECK_IDS, findE2EDeployFiles, runAndroidUnitTests, runMarkdownConformance, runWebE2E } from './lib/live.mjs';
 import { appVersionIncreased, readPublishedBaseline } from './lib/published-baseline.mjs';
 import { decideReadiness } from './lib/readiness.mjs';
+import { writeReleaseNotes } from './lib/release-notes.mjs';
 import {
   checkSwCacheNameShape, classifyAndroidChanges, diffPublishedPoems, checkSameAppWeb,
   SAME_APP_MODE, readAppVersionConstant, readContentRevision,
@@ -51,6 +52,7 @@ const USAGE = `用法：node release/check-ready.mjs [选项]
                             · 新增「内容相对线上真值与基线发布**严格递增**」＋「已发布作品只允许登记的排序调整和指定基线的来源路径迁移」；
                             · 结论行写「same-app 内容刷新就绪」，不得混说成升版发布。
                             门对照见 items/release-line/same-app-content-refresh.md
+  --release-notes <jsonl>  正式检查通过后，用已合并 PR 清单和本次核验结果生成公开说明与核对稿
   --json        末尾额外打印一份机器可读的结果
   -h, --help    显示本帮助
 `;
@@ -73,6 +75,9 @@ function parseArgs(argv) {
       const v = argv[++i];
       if (v === undefined) throw new Error('--out 后面缺参数');
       opts.out = v;
+    } else if (a === '--release-notes') {
+      opts.pullsFile = argv[++i];
+      if (!opts.pullsFile) throw new Error('--release-notes 后面缺少 PR 清单路径');
     } else if (a === '--json') opts.json = true;
     else if (a === '--skip-live') opts.skipLive = true;
     else if (a === '--content-only' || a === '--live-only') {
@@ -867,6 +872,7 @@ async function main() {
     .map(({ id }) => results.find((r) => r.id === id) ?? { id, status: 'SKIP', detail: '本项未运行' });
   const notGreen = gating.filter((r) => r.status !== 'PASS');
   const decision = decideReadiness({ sameAppRefresh: opts.sameAppRefresh, variant, notGreen });
+  if (opts.pullsFile && decision.ready) writeReleaseNotes(ctx, opts.pullsFile);
   if (decision.kind === 'same-app-ready') {
     const base = ctx.baseline;
     console.log(
@@ -874,7 +880,7 @@ async function main() {
       + `APP_VERSION ${ctx.manifest?.app?.webAppVersion} / versionCode ${ctx.manifest?.app?.versionCode} 未变，`
       + `内容 ${base?.contentVersion} → ${ctx.dist?.contentVersion}）。`,
     );
-    console.log('  即：可以按新 tag 建 Release 并附这个 APK；**不是**一次升版发布（应用版本与 versionCode 都没动）。');
+    console.log('  可按新 tag 建 Release，附本次 APK 和内容 JSON。');
   } else if (decision.kind === 'rehearsal-debug') {
     console.log('结论：debug 演练结束，不得用于正式发布。');
     for (const r of notGreen) console.log(`  · ${r.id} = ${r.status}：${String(r.detail).split('\n')[0]}`);

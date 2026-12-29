@@ -74,19 +74,21 @@ export function appVersionIncreased(current, previous) {
   return false;
 }
 
-/** 构建前只核对已选模式。构建后仍须重新核对完整的线上基线。 */
-export async function checkReleaseMode(tag, mode) {
+/** 推送与手动触发共用同一判断。构建后仍须重新核对完整的线上基线。 */
+export async function checkReleaseMode(tag, requested = 'auto') {
   const next = parseReleaseTag(tag);
   if (!next || tag !== `v${next.appVersion}+content-${next.contentVersion}`) throw new Error(`发布 tag 无效，${tag}`);
-  if (mode !== 'release' && mode !== SAME_APP_MODE) throw new Error(`发布模式无效，${mode}`);
+  if (!['auto', 'release', SAME_APP_MODE].includes(requested)) throw new Error(`发布模式无效，${requested}`);
   const base = await readPublishedVersions(false);
   if (compareContentVersion(next.contentVersion, base.contentVersion) <= 0) throw new Error(`内容版本须高于线上 ${base.contentVersion}`);
-  if (mode === SAME_APP_MODE) {
-    if (next.appVersion !== base.appVersion) throw new Error(`同版本刷新须保持线上应用版本 ${base.appVersion}`);
-  } else if (!appVersionIncreased(next.appVersion, base.appVersion)) {
-    throw new Error(`升版须高于线上应用版本 ${base.appVersion}。同版本刷新请手动选择 ${SAME_APP_MODE}`);
+  const mode = next.appVersion === base.appVersion ? SAME_APP_MODE : 'release';
+  if (mode === 'release' && !appVersionIncreased(next.appVersion, base.appVersion)) {
+    throw new Error(`升版须高于线上应用版本 ${base.appVersion}`);
   }
-  return `线上 ${base.tag} → ${tag}，符合 ${mode} 模式的版本要求`;
+  if (requested !== 'auto' && mode !== requested) {
+    throw new Error(`指定模式 ${requested} 与线上 ${base.tag} → ${tag} 的判断 ${mode} 不符`);
+  }
+  return { mode, baselineTag: base.tag };
 }
 
 /** 每次检查只取一份快照。全部核对通过后才交给作品比较和浏览器。 */

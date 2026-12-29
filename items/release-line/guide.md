@@ -6,12 +6,16 @@
 
 正式发布从 `v<应用版本>+content-<YYYY.MM.DD.N>` 形式的 Git tag 读取两个版本。内容版本按年、月、日、序号逐段比较，`N` 从 1 起。用新版本演练，旧回执中的 tag 只供查证。
 
-| 情形 | 应用版本 | 触发方式和检查 |
-|---|---|---|
-| 应用升版 | Web 两处 `APP_VERSION`、Android `versionName` 和 tag 对齐，应用版本、`versionCode` 和内容版本递增，允许作品数不变 | 推送发布 tag 走 `release`，也可手动选择 `release` |
-| 同应用版本刷新内容 | 应用版本和 `versionCode` 保持不变，内容版本递增且新增作品，仍重新打包 APK | 仅 `workflow_dispatch` 显式选择 `same-app-content-refresh`。推送同版本 tag 触发的升版流程会停下 |
+**推送发布 tag 会直接启动正式发布。** 工作流检出 `refs/tags/<tag>`，核对它与检出时的 `origin/master`、`HEAD` 及构建清单中的提交一致。以 tag 和线上版本选择模式。
 
-构建前，工作流把已选模式和 tag 中的两个版本与线上 `app/config.js`、`content/latest.json` 比较。构建后，两种模式都重新[核对线上基线](../../release/lib/published-baseline.mjs)。根据线上两个版本精确定位 Git tag，核对 Android 版本、旧站资源、内容快照和摘要。请取齐历史 tag。证据缺失或冲突会阻止发布。失败后留下的 tag 仍参与构建时的内容版本防回退检查。
+| 情形 | 判定与检查 | 采用的模式 |
+|---|---|---|
+| 应用升版 | Web 两处 `APP_VERSION`、Android `versionName` 和 tag 对齐，应用版本、`versionCode` 和内容版本递增，允许作品数不变 | `release` |
+| 同应用版本刷新内容 | 应用版本和 `versionCode` 保持不变，内容版本递增且新增作品，仍重新打包 APK | `same-app-content-refresh` |
+
+手动运行时从 `master` 选择已有的候选 tag，默认 `mode=auto`、`dry_run=true`。指定上表中的模式时，若与自动判断不同则停止。干跑会构建正式签名 APK，运行检查并保存核对材料，跳过 Release 和 Pages。`dry_run=false` 才会手动发布。干跑不能取消推送 tag 已触发的正式发布。推送前可先做下方的本地演练。
+
+构建前，工作流将 tag 中的两个版本与线上 `app/config.js`、`content/latest.json` 比较。构建后，两种模式都重新[核对线上基线](../../release/lib/published-baseline.mjs)。根据线上两个版本精确定位 Git tag，核对 Android 版本、旧站资源、内容快照和摘要。请取齐历史 tag。证据缺失或冲突会阻止发布。失败后留下的 tag 仍参与构建时的内容版本防回退检查。
 
 两种方式都保留已发布作品，逐首执行[改动限制](same-app-content-refresh.md)。同版本刷新另核对应用代码与旧站资源。当前只验证同一格式 v3 下的升级，`minAppVersionCode` 为 `5`，即使应用升版也要保留旧客户端的内容更新能力。
 
@@ -49,15 +53,26 @@ node release/check-ready.mjs --out "$out_dir"
 | `web/content/latest.json`、`web/content/<版本>/content.json` | Android 更新清单和快照。清单包含 SHA-256，无独立摘要文件 |
 | `apk/suofei-<内容版本>.apk` | CI 正式签名 APK。开发包文件名另带 `-debug`，内置路径为 `assets/content/content.json` |
 | `release-manifest.json`、`.work/` | 构建清单、工作副本与日志 |
+| `release-notes.md`、`release-review.md` | CI 正式检查通过后生成的公开正文和核对稿，随 Actions 产物保存 |
 
 `check-ready.mjs` 核对两处应用版本、两处内容修订、清单、同源内容与 APK 身份及签名。两种模式都用真实旧站执行浏览器升级验证，并运行 Android JVM 和 Markdown 对照测试。
 
 正式检查要求所有适用项通过。`--skip-live` 仍联网核对旧站，`--live-only` 只核对构建清单、基线并运行三项测试。这两种局部诊断都无法取得 `ready=true`。**开发签名演练即使退出码为 0，结论仍是 `ready=false`**，详见[就绪判定](../../release/lib/readiness.mjs)。
 
+## 发布说明
+
+[生成器](../../release/lib/release-notes.mjs)直接比较就绪检查核验过的线上快照与本次诗集，列出作品、朝代、来源路径或排序变化。构建清单的 `previousVersion` 只用于防回退。正文保留更新方法、兼容要求和验证范围，末尾按合并顺序列出本次所有 PR 及链接。核对稿另附新旧内容摘要、提交范围和已发布作品的变动字段。
+
+工作流分页读取合入 `master` 的 PR，用合并提交逐个匹配线上版本至候选版本之间的第一父链。旧版提交不在该链上或合并记录无法核实时，停止发布。历史直接提交可从核对稿的比较链接查看。
+
+两种模式都可在发布准备 PR 中加入 `release/notes/<内容版本>.md`，例如 `release/notes/2026.12.29.1.md`。只写经核对的功能变化或特别提醒，正文会原样插入这段 Markdown。无需重复版本号、作品统计和 PR 列表。没有补充时照常生成。旧版整篇模板和专稿仅供查证。
+
 ## 正式发布与核验
 
-公开推送、发布和签名密钥操作须单独授权。CI 使用 Node.js 22、JDK 17、Android SDK 36 和固定签名。手动触发时 `dry_run=true` 仍执行构建与检查，跳过 Release 和 Pages 部署。正式手动发布使用 `dry_run=false`。
+公开推送、发布和签名密钥操作须单独授权。CI 使用 Node.js 22、JDK 17、Android SDK 36 和固定签名。构建以发布提交的时间固定 JSON 的 `generatedAt`。
 
-- 普通升版采用 [release-notes.md](../../release/notes/release-notes.md)。同版本刷新优先读 `release/notes/release-notes-same-app-<内容版本>.md`，没有专稿时使用[通用模板](../../release/notes/release-notes-same-app.md)。
-- 工作流通过就绪检查后上传产物、创建或更新 Release 附件，再部署 Pages。两项服务生效可能有延迟。发布后分别读回站点、更新清单、快照和 APK，核对版本、签名与内容。保留 Actions 与 Release 记录，参见[发布完成标准](item.md#怎样判断发布完成)。
-- Pages 只保留本次部署的更新快照，旧快照地址可能返回 404。历史 APK 见对应 Release。签名和恢复背景见 [CI 记录](ci-and-signing.md)与[密钥恢复说明](signing-key-recovery.md)。
+1. 全部检查通过后，[发布脚本](../../release/publish-release.mjs)再次核对远端 tag 和 `master` 仍指向本次提交，创建或复用对应 Release。新 Release 先以草稿上传 `suofei-<内容版本>.apk` 和 `suofei-<内容版本>.json`。JSON 直接取 `dist/content.json`。核对正文、附件名称、状态、长度和 SHA-256 后公开，随后部署 Pages。
+2. 若上传中断且候选仍符合发布条件，重跑时复用一致的附件，只补缺失项。已有正文或附件冲突、摘要缺失时保留原件并停止。重建的 APK 也须逐字节相同。若该内容版本已上线，版本递增检查会阻止重发。
+3. 两项服务生效可能有延迟，目前没有跨服务自动撤销。发布后分别读回站点、更新清单、快照和两份附件，核对版本、签名与内容。保留 Actions 与 Release 记录，参见[发布完成标准](item.md#怎样判断发布完成)。
+
+Pages 只保留本次部署的更新快照，旧快照地址可能返回 404。至 `2026.10.23.4` 为止的 Release 只附 APK，不补传 JSON。签名和恢复背景见 [CI 记录](ci-and-signing.md)与[密钥恢复说明](signing-key-recovery.md)。

@@ -1,3 +1,5 @@
+> 历史升版模板，已停用。当前工作流按[发布指南](../../items/release-line/guide.md#发布说明)生成正文。
+
 # 索斐 @TAG@
 
 **应用资源版本 `@APP_VERSION@`** ・ **内容版本 `@CONTENT_VERSION@`** ・ 内容格式 `formatVersion: 3`
