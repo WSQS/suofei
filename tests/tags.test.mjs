@@ -600,10 +600,19 @@ test('【已跟踪内容实况】从诗源核对首数、组序与近现代次�
     [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
   );
   assert.deepEqual(titlesOf('唐诗三百首'), ['望岳', '梦李白二首·其一', '梦李白二首·其二']);
-  assert.deepEqual(membersOf('玉台新咏'), ['李延年-北方有佳人']);
-  const song = content.poems.find((p) => p.id === '李延年-北方有佳人');
-  assert.equal(song.orderInSource, 22);
-  assert.deepEqual(song.tags, [{ id: '玉台新咏', orderInTag: 24 }]);
+  const yutai = [
+    ['李延年-北方有佳人', 22, 24],
+    ['秦嘉-赠妇诗三首·其一', 23, 31],
+    ['秦嘉-赠妇诗三首·其二', 24, 32],
+    ['秦嘉-赠妇诗三首·其三', 25, 33],
+  ];
+  assert.deepEqual(membersOf('玉台新咏'), yutai.map(([id]) => id));
+  for (const [id, orderInSource, orderInTag] of yutai) {
+    const poem = content.poems.find((p) => p.id === id);
+    assert.equal(poem.dynasty, '汉', id);
+    assert.equal(poem.orderInSource, orderInSource, id);
+    assert.deepEqual(poem.tags, [{ id: '玉台新咏', orderInTag }], id);
+  }
 
   // 近现代：期望次序**从源文派生**（取源文里的 dynasty/orderInSource/title，按 orderInSource 升序）。
   //   2026-10-20 本批（清平乐·六盘山／浪淘沙·北戴河／七律·到韶山／卜算子·咏梅）之后是 6 首；
