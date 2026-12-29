@@ -1,31 +1,8 @@
 # 一次 tag 触发的完整发布：内容 → 两端产物 → 就绪检查 → Release → Pages。
 #
-# ═══════════════════════════════════════════════════════════════════════════════
-# 两种发布模式（2026-10-19 接线）
-# ───────────────────────────────────────────────────────────────────────────────
-#   · `release`（**默认**，`push` 的 tag 路径**永远**是它）：正常升版发布。
-#     门要求 APP_VERSION 与 versionCode **递增**（`app-version-bumped` / `apk-versioncode-bumped`）。
-#   · `same-app-content-refresh`（**只有 `workflow_dispatch` 能选**）：
-#     应用版本/versionCode **不变**、只换内容。它的门是**正面断言**（不是把升版门关掉）：
-#     APP_VERSION == 线上现值 == 旧已发基线 tag；versionCode/versionName 与基线相等；
-#     `android/` 的进包源码除 `assets/content/content.json` 外与基线 tag 逐字节相同；
-#     Web 只盖内容修订章；APK 五门（含 `apksigner` 读证书）**照旧真跑**。
-#     对照见 items/release-line/same-app-content-refresh.md
-#
-# 用户 2026-10-19 的四条硬要求，本文件逐条落实：
-#   1. **checkout 显式取本次发布 tag 指向的 commit**，且流水线里显式校验
-#      `RELEASE_TAG` ↔ `release-manifest.sourceCommit` ↔ 实际 `HEAD` **三者一致**（不一致即失败，不构建/不发布）。
-#      ⇒ 见 job 头部 `checkout.with.ref` 与「校验 tag ↔ HEAD」/「校验产物清单 ↔ tag ↔ HEAD」两步。
-#   2. **新选项只能落在可 dispatch 的 ref 上**：`workflow_dispatch` 只从默认分支（master）触发
-#      ⇒ 先把本文件合进 master，再 dispatch；**旧 tag/Release 不受影响**，也不要求旧 tag 里已有 `mode` 选项
-#      （本文件里 `inputs.mode` 只在 dispatch 事件下存在，push 事件下 `RELEASE_MODE` 恒为 `release`）。
-#   3. **同一 tag 可能产生两次 run**（push→正常升版；dispatch→same-app）：
-#      · 只有「显式 `mode=same-app-content-refresh` **且** `dry_run=false` **且**全部门 PASS」那一条能碰
-#        Pages / Release / `latest.json`（门在发布步骤**之前**真跑，且 `check-ready` 的结论不 ready 时**退出码非 0**）；
-#      · 另一条（正常升版）在构建前核对线上版本时失败，不构建、不部署、不建 Release；
-#      · 只有相同 github.ref 的运行会共用并发组。手动从 master 运行与推送 tag 的 ref 不同。
-#   4. **两种模式各自真回归**：正常升版在「应用版本未递增」时**红**（`app-version-bumped`，一字未放松）；
-#      same-app 用 `same-app-*` 的**替代正面断言**放行（比“递增”更严：要求三个值**相等**）。
+# 推送 tag 自动判断应用升版或同版本内容刷新，手动默认自动判断并干跑。
+# 两种模式的构建与检查使用同一个结果，正式检查通过后才可发布。
+# 版本和触发规则见 items/release-line/guide.md。
 #
 # 需要的仓库 secrets（值只由用户设置，仓库里只有名字）：
 #   SUOFEI_KEYSTORE / SUOFEI_KEYSTORE_PASSWORD / SUOFEI_KEY_ALIAS / SUOFEI_KEY_PASSWORD
@@ -40,15 +17,16 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '要发布/校验的 tag（形如 v0.1.4+content-2026.10.19.3）。**必须与所选的 ref 是同一个 tag**：本工作流按它 checkout，并校验它与 HEAD、与产物清单三者一致'
+        description: '从 master 手动触发，填写已存在的发布 tag，工作流按该 tag 检出和构建'
         required: true
       mode:
-        description: '发布模式：release=正常升版（默认，要求 APP_VERSION/versionCode 递增）；same-app-content-refresh=同 app 版本只换内容（用替代正面断言，门不放松）'
+        description: '默认自动判断。也可指定应用升版或同版本内容刷新，指定值须与线上版本相符'
         type: choice
         options:
+          - auto
           - release
           - same-app-content-refresh
-        default: release
+        default: auto
       dry_run:
         description: '干跑：只构建 + 跑门，不发 Release、不部署 Pages（要真发布必须显式设为 false）'
         type: boolean
@@ -56,6 +34,7 @@ on:
 
 permissions:
   contents: write   # 建 Release
+  pull-requests: read  # 核对主线合并记录
   pages: write      # 部署 Pages
   id-token: write   # Pages 部署需要
 
@@ -70,8 +49,7 @@ jobs:
     env:
       # tag 名是两个版本号的唯一来源：v<应用版本>+content-<内容版本>
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-      # **push 永远是 release（正常升版）**：`inputs.mode` 在 push 事件下不存在 ⇒ 落到 'release'。
-      RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'release' }}
+      REQUESTED_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'auto' }}
       # 远端更新清单里的「能读这份内容的最小 app versionCode」：**每版发布显式定，不靠默认值**。
       # 当前内容仍是 `formatVersion 3`，只有 0.1.4（vc5）及以后认它 ⇒ 5。
       MIN_APP_VERSION_CODE: '5'
@@ -82,18 +60,13 @@ jobs:
           #   · push（tag 触发）：github.ref_name 就是那个 tag；
           #   · workflow_dispatch：默认会落在**被 dispatch 的 ref（master）的 HEAD** 上 —— 那正是
           #     「在别人的提交上构建却给另一个 tag 贴标」的来源，所以这里改用 `inputs.tag`。
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           fetch-depth: 0
 
-      # ── 【硬要求 1 + 2】tag ↔ HEAD ↔ 模式 三者自洽，否则不构建 ────────────────
-      - name: 校验 tag ↔ HEAD ↔ 模式（不一致即失败，不构建、不发布）
+      - name: 校验 tag 与 HEAD
         run: |
           set -euo pipefail
-          echo "event=${GITHUB_EVENT_NAME}  RELEASE_TAG=${RELEASE_TAG}  RELEASE_MODE=${RELEASE_MODE}"
-          case "$RELEASE_MODE" in
-            release|same-app-content-refresh) ;;
-            *) echo "::error::未知模式 RELEASE_MODE=${RELEASE_MODE}（只接受 release / same-app-content-refresh）"; exit 1 ;;
-          esac
+          echo "event=${GITHUB_EVENT_NAME}  RELEASE_TAG=${RELEASE_TAG}  REQUESTED_MODE=${REQUESTED_MODE}"
           # tag 必须真实存在，并且能解析出 commit
           if ! TAG_SHA=$(git rev-parse --verify --quiet "refs/tags/${RELEASE_TAG}^{commit}"); then
             echo "::error::refs/tags/${RELEASE_TAG} 不存在或解析不出 commit（tag 拼错，或 checkout 没取到这个 tag）"
@@ -104,6 +77,10 @@ jobs:
             echo "::error::HEAD=${HEAD_SHA} ≠ tag ${RELEASE_TAG} 指向的 ${TAG_SHA} —— 不得在别的提交上构建却给这个 tag 贴标"
             exit 1
           fi
+          if [ "$HEAD_SHA" != "$(git rev-parse --verify refs/remotes/origin/master)" ]; then
+            echo '::error::只允许从最新 master 发布'
+            exit 1
+          fi
           echo "RELEASE_TAG_SHA=${TAG_SHA}" >> "$GITHUB_ENV"
           echo "工作树 HEAD == tag ${RELEASE_TAG} 的 commit：${TAG_SHA}"
 
@@ -111,12 +88,14 @@ jobs:
         with:
           node-version: '22'
 
-      # 仅校验已选模式。未上线的 tag 不能作为已发布应用的版本依据。
-      - name: 构建前核对发布模式与线上版本
+      - name: 根据线上版本确定发布模式
         run: |
           node --input-type=module <<'NODE'
+          import fs from 'node:fs';
           import { checkReleaseMode } from './release/lib/published-baseline.mjs';
-          console.log(await checkReleaseMode(process.env.RELEASE_TAG, process.env.RELEASE_MODE));
+          const { mode, baselineTag } = await checkReleaseMode(process.env.RELEASE_TAG, process.env.REQUESTED_MODE);
+          console.log(`线上 ${baselineTag} → ${process.env.RELEASE_TAG}，采用 ${mode}`);
+          fs.appendFileSync(process.env.GITHUB_ENV, `RELEASE_MODE=${mode}\n`);
           NODE
 
       - name: 安装项目本地依赖（ajv）
@@ -189,13 +168,14 @@ jobs:
           SUOFEI_KEY_PASSWORD: ${{ secrets.SUOFEI_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          # 模式开关：**只有显式 same-app-content-refresh 才带**；正常升版**不带**（带上会被门判红，这是故意的）。
+          # 构建和检查共用已判定的模式。
           MODE_FLAG=""
           if [ "$RELEASE_MODE" = "same-app-content-refresh" ]; then MODE_FLAG="--same-app-content-refresh"; fi
           echo "build-release 模式：${RELEASE_MODE}（flag=${MODE_FLAG:-无}）/ min-app-version-code=${MIN_APP_VERSION_CODE}"
           node release/build-release.mjs \
             --tag "$RELEASE_TAG" \
             --android-variant release \
+            --source-date-epoch "$(git log -1 --format=%ct HEAD)" \
             --min-app-version-code "$MIN_APP_VERSION_CODE" \
             --online \
             $MODE_FLAG
@@ -239,20 +219,26 @@ jobs:
           console.log(`产物清单自洽：tag=${got.tag} / sourceCommit=${got.sha}（== HEAD == tag commit） / mode=${got.mode}`);
           NODE
 
-      - name: 产物就绪检查（含 apksigner 签名证书不是 debug 那条门）
-        # 门在两种模式下的对照见 items/release-line/same-app-content-refresh.md §4。
-        # ⚠ 这一步**必须**紧挨在发布步骤之前，且它的退出码是发布步骤的唯一闸门：
-        #   release/check-ready.mjs 的结论不是「就绪」时**退出码非 0**（曾经黄/跳过也 exit 0，那会让 CI 照发）。
+      - name: 读取已合入 master 的 PR 供发布说明核对
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=closed&base=master&per_page=100" \
+            --jq '.[] | select(.merged_at != null) | {number,title,merge_commit_sha}' > "$RUNNER_TEMP/pulls.jsonl"
+
+      - name: 产物就绪检查与发布说明（含签名、旧站升级和 PR 核对）
         run: |
           set -euo pipefail
           MODE_FLAG=""
           if [ "$RELEASE_MODE" = "same-app-content-refresh" ]; then MODE_FLAG="--same-app-content-refresh"; fi
-          node release/check-ready.mjs --out release/out $MODE_FLAG
+          node release/check-ready.mjs --out release/out --release-notes "$RUNNER_TEMP/pulls.jsonl" $MODE_FLAG
+          test -s release/out/release-notes.md
+          test -s release/out/release-review.md
 
       - name: 上传产物（供下载与排障）
         uses: actions/upload-artifact@v4
         with:
-          name: suofei-release-artifacts
+          name: suofei-release-artifacts-${{ github.run_attempt }}
           path: release/out/**
           if-no-files-found: error
 
@@ -264,59 +250,11 @@ jobs:
         with:
           path: release/out/web
 
-      - name: 生成 Release 说明（按模式选模板，再把 tag 里的版本号与基线内容版本注入）
-        # 说明要写清「旧 APK 保旧、需同签名新 APK 覆盖、旧 ASCII 深链接失效、未验证边界」——
-        # 一句话的 --notes 装不下（2026-10-16 发布 0.1.2 时改成真说明文件）。
-        # **模式不同、说明也不同**：0.1.4 那种升版与「同 app 版本只换内容」不是一回事，
-        # 用同一份模板会写出与产物不符的话（应用版本到底变没变）。
-        run: |
-          set -euo pipefail
-          APP_V="${RELEASE_TAG#v}"; APP_V="${APP_V%%+*}"
-          CONTENT_V="${RELEASE_TAG##*+content-}"
-          NOTES_SRC=release/notes/release-notes.md
-          if [ "$RELEASE_MODE" = "same-app-content-refresh" ]; then
-            # ⚠️ 2026-10-23（实战事故）：**模板里绝不写具体批次的内容**。
-            # 原先本模板把「新增哪首／合计几首几组」写死（是 .19.3 那一批的描述），结果 .20.1 与 .23.4
-            # 两次同格式发布的 Release 正文都把**上一批**的描述又发了一遍（.23.4 真实是 28 → 31 首、
-            # 新增三首，正文却还写「新增望岳、 23 首 / 3 组」）。现在：**逐版说明文件优先**。
-            NOTES_SRC=release/notes/release-notes-same-app.md
-            PER_RELEASE="release/notes/release-notes-same-app-${CONTENT_V}.md"
-            if [ -f "$PER_RELEASE" ]; then
-              NOTES_SRC="$PER_RELEASE"
-              echo "使用逐版说明：${PER_RELEASE}"
-            else
-              echo "::warning::没有 ${PER_RELEASE}：退到通用模板（模板不含本批具体内容，发布说明里「这一版有什么」会是空的）"
-            fi
-          fi
-          PREV_CONTENT_V=$(node -e "const m=require('./release/out/release-manifest.json');process.stdout.write(String(m.previousVersion??''))")
-          VC=$(node -e "const m=require('./release/out/release-manifest.json');process.stdout.write(String(m.app?.versionCode??''))")
-          sed -e "s/@TAG@/${RELEASE_TAG}/g" \
-              -e "s/@APP_VERSION@/${APP_V}/g" \
-              -e "s/@CONTENT_VERSION@/${CONTENT_V}/g" \
-              -e "s/@PREVIOUS_CONTENT_VERSION@/${PREV_CONTENT_V}/g" \
-              -e "s/@VERSION_CODE@/${VC}/g" \
-            "$NOTES_SRC" > "$RUNNER_TEMP/release-notes.md"
-          test -s "$RUNNER_TEMP/release-notes.md"
-          echo "说明已注入：模板=${NOTES_SRC} APP_VERSION=${APP_V} / CONTENT_VERSION=${CONTENT_V}（上一版内容 ${PREV_CONTENT_V}）/ versionCode=${VC}"
-          echo "NOTES_FILE=$RUNNER_TEMP/release-notes.md" >> "$GITHUB_ENV"
-
-      - name: 建 GitHub Release 并附 APK（幂等：重跑不会因「Release 已存在」失败）
+      - name: 核对 Release 并附正式 APK 和完整内容 JSON
         if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false) }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          APK=$(ls release/out/apk/*.apk)
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "Release $RELEASE_TAG 已存在——只把这次的 APK 传上去（--clobber 覆盖同名资产）"
-            gh release upload "$RELEASE_TAG" "$APK" --clobber
-          else
-            gh release create "$RELEASE_TAG" "$APK" \
-              --target "$RELEASE_TAG_SHA" \
-              --title "$RELEASE_TAG" \
-              --notes-file "$NOTES_FILE"
-          fi
-          gh release view "$RELEASE_TAG" --json tagName,assets --jq '{tag:.tagName, assets:[.assets[].name]}'
+        run: node release/publish-release.mjs
 
   deploy-pages:
     needs: build

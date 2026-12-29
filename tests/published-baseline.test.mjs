@@ -50,16 +50,24 @@ function fakeSite(t) {
   return { outDir, loadTag, feed, responses, requests, tree, gradle };
 }
 
-test('已选发布模式只与线上比较，残留的更高 tag 不参与判断', async (t) => {
+test('自动判断和显式模式只与线上比较，残留的更高 tag 不参与判断', async (t) => {
   fakeSite(t);
   const upgrade = `v0.1.5+content-${next}`;
   const refresh = `v${app}+content-${next}`;
-  assert.ok((await checkReleaseMode(upgrade, 'release')).includes(tag));
-  assert.ok((await checkReleaseMode(refresh, SAME_APP_MODE)).includes(tag));
-  await assert.rejects(checkReleaseMode(refresh, 'release'), /升版须高于/);
-  await assert.rejects(checkReleaseMode(upgrade, SAME_APP_MODE), /同版本刷新/);
+  for (const [candidate, mode] of [[upgrade, 'release'], [refresh, SAME_APP_MODE]]) {
+    const expected = { mode, baselineTag: tag };
+    assert.deepEqual(await checkReleaseMode(candidate), expected);
+    assert.deepEqual(await checkReleaseMode(candidate, 'auto'), expected);
+    assert.deepEqual(await checkReleaseMode(candidate, mode), expected);
+  }
+  await assert.rejects(checkReleaseMode(refresh, 'release'), /指定模式/);
+  await assert.rejects(checkReleaseMode(upgrade, SAME_APP_MODE), /指定模式/);
   await assert.rejects(checkReleaseMode(tag, SAME_APP_MODE), /内容版本/);
-  await assert.rejects(checkReleaseMode(upgrade, 'auto'), /发布模式无效/);
+  await assert.rejects(checkReleaseMode(`v0.1.3+content-${next}`), /升版须高于/);
+  await assert.rejects(checkReleaseMode(`v0.1.4.0+content-${next}`), /升版须高于/);
+  await assert.rejects(checkReleaseMode('v0.1.5+content-2026.10.22.1'), /内容版本/);
+  await assert.rejects(checkReleaseMode('v0.1.5'), /发布 tag 无效/);
+  await assert.rejects(checkReleaseMode(upgrade, 'other'), /发布模式无效/);
   assert.equal(appVersionIncreased('0.1.10', '0.1.9'), true);
   for (const value of ['0.1.4.0', '0.1.3', '0.1.x']) assert.equal(appVersionIncreased(value, app), false);
 });
