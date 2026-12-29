@@ -536,7 +536,7 @@ function buildTrackedContent() {
   return { records, content, declared: records.map(readFrontMatterFacts) };
 }
 
-test('【已跟踪内容实况，不是契约】首数/组序/近现代次序全部从已跟踪源文派生（2026-10-20 本批 28 首）', () => {
+test('【已跟踪内容实况】从诗源核对首数、组序与近现代次序，并核对选本归属', () => {
   const { records, content, declared } = buildTrackedContent();
 
   // ⚠ 这一条断言的是「**本次已跟踪内容**长这样」——**内容实况，不是格式契约**。
@@ -553,8 +553,8 @@ test('【已跟踪内容实况，不是契约】首数/组序/近现代次序全
     .sort((a, b) => dynastyOrderOf(a) - dynastyOrderOf(b) || (a < b ? -1 : a > b ? 1 : 0));
   assert.deepEqual(content.dynasties, declaredDynasties, '顶层 dynasties == 源文出现过的组，按注册表 order 升序');
 
-  // 标签：本次实况是 2 个（古诗十九首 19 首、唐诗三百首 3 首）
-  assert.deepEqual(content.tags.map((t) => t.id), ['古诗十九首', '唐诗三百首']);
+  // 本库已收选本的拼音次序，标签内的编次独立于朝代次序。
+  assert.deepEqual(content.tags.map((t) => t.id), ['古诗十九首', '唐诗三百首', '玉台新咏']);
   const membersOf = (id) => {
     const tag = content.tags.find((t) => t.id === id);
     assert.ok(tag, `本次实况里应有标签「${id}」`);
@@ -600,6 +600,10 @@ test('【已跟踪内容实况，不是契约】首数/组序/近现代次序全
     [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
   );
   assert.deepEqual(titlesOf('唐诗三百首'), ['望岳', '梦李白二首·其一', '梦李白二首·其二']);
+  assert.deepEqual(membersOf('玉台新咏'), ['李延年-北方有佳人']);
+  const song = content.poems.find((p) => p.id === '李延年-北方有佳人');
+  assert.equal(song.orderInSource, 22);
+  assert.deepEqual(song.tags, [{ id: '玉台新咏', orderInTag: 24 }]);
 
   // 近现代：期望次序**从源文派生**（取源文里的 dynasty/orderInSource/title，按 orderInSource 升序）。
   //   2026-10-20 本批（清平乐·六盘山／浪淘沙·北戴河／七律·到韶山／卜算子·咏梅）之后是 6 首；
