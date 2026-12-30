@@ -605,6 +605,7 @@ test('【已跟踪内容实况】从诗源核对首数、组序与近现代次�
     ['秦嘉-赠妇诗三首·其一', 23, 31],
     ['秦嘉-赠妇诗三首·其二', 24, 32],
     ['秦嘉-赠妇诗三首·其三', 25, 33],
+    ['蔡邕-饮马长城窟行', 26, 35],
   ];
   assert.deepEqual(membersOf('玉台新咏'), yutai.map(([id]) => id));
   for (const [id, orderInSource, orderInTag] of yutai) {
