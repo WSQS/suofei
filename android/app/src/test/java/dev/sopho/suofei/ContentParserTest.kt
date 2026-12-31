@@ -272,12 +272,13 @@ class ContentParserTest {
         val yutai = content.tagGroups.first { it.name == "玉台新咏" }
         val yutaiIds = listOf(
             "李延年-北方有佳人", "秦嘉-赠妇诗三首·其一", "秦嘉-赠妇诗三首·其二", "秦嘉-赠妇诗三首·其三",
+            "蔡邕-饮马长城窟行",
         )
         assertEquals(yutaiIds, yutai.poems.map { it.id })
         val han = content.groups.first { it.name == "汉" }.poems.filter { it.id in yutaiIds }
         assertEquals("汉组与玉台新咏收录同一批作品", han, yutai.poems)
-        assertEquals(listOf(22, 23, 24, 25), han.map { it.orderInSource })
-        assertEquals(listOf(24, 31, 32, 33), yutai.poems.map { poem ->
+        assertEquals(listOf(22, 23, 24, 25, 26), han.map { it.orderInSource })
+        assertEquals(listOf(24, 31, 32, 33, 35), yutai.poems.map { poem ->
             poem.tags.single { it.id == "玉台新咏" }.orderInTag
         })
         // 毛诗仍没有标签（标签不因“作者有诗”而自动出现）。
